@@ -50,6 +50,16 @@ def _student_context(submission: Submission) -> str:
         )
         if question.starter_code:
             sections.append(f"Starter code: {question.starter_code}")
+        if question.rubric:
+            # Criteria without points: the tutor points feedback at them and never scores.
+            criteria = "; ".join(
+                f"{c['title']}" + (f" ({c['description']})" if c.get("description") else "")
+                for c in question.rubric
+            )
+            sections.append(
+                f"The professor grades question {question.position} on: {criteria}. Point "
+                "your feedback at these criteria. Never give a score or a grade."
+            )
         if question.link_labels:
             # The tutor can't open links, so it asks about the work instead of reviewing a site.
             sections.append(

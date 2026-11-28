@@ -107,6 +107,7 @@ def create_assignment(db: Session, professor: CurrentUser, body: AssignmentCreat
         ai_policy=body.ai_policy,
         help_level=body.help_level,
         final_check=body.final_check,
+        rubric_points_visible=body.rubric_points_visible,
         questions=_questions(body),
     )
     db.add(assignment)
@@ -145,6 +146,7 @@ def update_assignment(
     assignment.ai_policy = body.ai_policy
     assignment.help_level = body.help_level
     assignment.final_check = body.final_check
+    assignment.rubric_points_visible = body.rubric_points_visible
     # Positions are unique per assignment, so the old questions go before the new ones
     # arrive. Drafts have no submissions, so no student answers point at them.
     assignment.questions.clear()
@@ -179,6 +181,11 @@ def _questions(body: AssignmentFields) -> list[Question]:
             starter_code=question.starter_code,
             answer_options=(
                 {"link_labels": question.link_labels} if question.link_labels is not None else None
+            ),
+            rubric=(
+                [criterion.model_dump() for criterion in question.rubric]
+                if question.rubric
+                else None
             ),
         )
         for position, question in enumerate(body.questions, start=1)

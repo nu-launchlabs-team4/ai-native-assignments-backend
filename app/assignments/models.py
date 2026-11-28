@@ -8,7 +8,17 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.assignments.join_codes import JOIN_CODE_LENGTH
@@ -78,6 +88,10 @@ class Assignment(Base):
     ai_policy: Mapped[AIPolicy] = mapped_column(enum_column(AIPolicy))
     help_level: Mapped[HelpLevel] = mapped_column(enum_column(HelpLevel))
     final_check: Mapped[FinalCheck] = mapped_column(enum_column(FinalCheck))
+    # Whether students see each rubric criterion's points, or only the criteria.
+    rubric_points_visible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     # Null while the assignment is a draft that students can't see.
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -109,6 +123,8 @@ class Question(Base):
     # Settings that depend on the answer type, such as the labels a link question asks for:
     # {"link_labels": ["Deployed app", "Source repository"]}. Null for the other types.
     answer_options: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    # How the professor grades it: [{"title", "description", "points"}], in order. Optional.
+    rubric: Mapped[list[dict[str, object]] | None] = mapped_column(JSON)
 
     assignment: Mapped[Assignment] = relationship(back_populates="questions")
 
