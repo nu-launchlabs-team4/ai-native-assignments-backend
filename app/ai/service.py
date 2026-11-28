@@ -13,6 +13,7 @@ from app.ai.schemas import ChatHistoryOut, ChatMessageOut
 from app.assignments.models import Assignment
 from app.core.constants import AIPolicy, Step, SubmissionStatus
 from app.core.security import CurrentUser
+from app.submissions import answers as answer_rules
 from app.submissions.models import Submission
 
 MAX_REPLY_TOKENS = 700
@@ -49,6 +50,12 @@ def _student_context(submission: Submission) -> str:
         )
         if question.starter_code:
             sections.append(f"Starter code: {question.starter_code}")
+        if question.link_labels:
+            # The tutor can't open links, so it asks about the work instead of reviewing a site.
+            sections.append(
+                f"The student answers with links ({', '.join(question.link_labels)}). You can't "
+                "open them: ask about their decisions and what they built, not what the page shows."
+            )
 
     for step, label in (
         (Step.ATTEMPT, "Student's original attempt"),
@@ -62,7 +69,8 @@ def _student_context(submission: Submission) -> str:
         for question_id, answer in answers.items():
             question = questions.get(question_id)
             if question is not None:
-                sections.append(f"Question {question.position} answer:\n{answer}")
+                shown = answer_rules.describe(question, answer)
+                sections.append(f"Question {question.position} answer:\n{shown}")
 
     if submission.approach_note:
         sections.append(f"Student's approach note: {submission.approach_note}")

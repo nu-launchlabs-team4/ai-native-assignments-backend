@@ -177,6 +177,9 @@ def _questions(body: AssignmentFields) -> list[Question]:
             answer_type=question.answer_type,
             language=question.language,
             starter_code=question.starter_code,
+            answer_options=(
+                {"link_labels": question.link_labels} if question.link_labels is not None else None
+            ),
         )
         for position, question in enumerate(body.questions, start=1)
     ]
