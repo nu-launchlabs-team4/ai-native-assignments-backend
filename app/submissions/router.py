@@ -1,21 +1,24 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.constants import Role, Step
+from app.core.constants import RATE_LIMIT_FILE_UPLOAD, Role, Step
 from app.core.database import get_db
-from app.core.security import CurrentUser, require_role
-from app.submissions import service
+from app.core.rate_limit import limiter
+from app.core.security import CurrentUser, get_current_user, require_role
+from app.submissions import files, service
 from app.submissions.schemas import (
     AnswersSave,
     AttemptFinish,
     EvaluationSave,
     ExplanationSave,
+    FileLinkOut,
     StudentAssignmentOut,
     SubmissionOut,
     SubmissionStart,
+    UploadedFileOut,
 )
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
@@ -23,6 +26,7 @@ student_router = APIRouter(prefix="/student", tags=["student"])
 
 DbSession = Annotated[Session, Depends(get_db)]
 Student = Annotated[CurrentUser, Depends(require_role(Role.STUDENT))]
+SignedIn = Annotated[CurrentUser, Depends(get_current_user)]
 
 
 @router.post(
@@ -83,6 +87,35 @@ def save_explanation(
     submission_id: uuid.UUID, body: ExplanationSave, db: DbSession, student: Student
 ) -> SubmissionOut:
     return service.save_explanation(db, student, submission_id, body)
+
+
+@router.post(
+    "/{submission_id}/files", response_model=UploadedFileOut, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit(RATE_LIMIT_FILE_UPLOAD)
+def upload_answer_file(
+    request: Request,
+    submission_id: uuid.UUID,
+    question_id: Annotated[uuid.UUID, Form()],
+    file: UploadFile,
+    db: DbSession,
+    student: Student,
+) -> UploadedFileOut:
+    """Store a PDF, PNG or JPEG for a file question. Then list it in the saved answer."""
+    return files.upload_answer_file(
+        db, student, submission_id, question_id, file.file, file.filename
+    )
+
+
+@router.get("/{submission_id}/files/link", response_model=FileLinkOut)
+def answer_file_link(
+    submission_id: uuid.UUID,
+    path: Annotated[str, Query(max_length=300)],
+    db: DbSession,
+    user: SignedIn,
+) -> FileLinkOut:
+    """A link to one of the submission's files, for its student or the course's professor."""
+    return files.file_link(db, user, submission_id, path)
 
 
 @student_router.get("/assignments", response_model=list[StudentAssignmentOut])

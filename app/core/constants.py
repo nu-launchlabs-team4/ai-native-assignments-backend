@@ -42,6 +42,8 @@ class AnswerType(StrEnum):
     MATH = "math"
     # One or more labelled links, such as a deployed app and its source repository.
     LINK = "link"
+    # Files the student attaches: a photo of a diagram, a PDF of their working, a screenshot.
+    FILE = "file"
 
 
 class SubmissionStatus(StrEnum):
@@ -79,6 +81,14 @@ MAX_LINKS_PER_QUESTION = 5
 MAX_LINK_LABEL_CHARS = 60
 MAX_URL_CHARS = 2000
 
+# File questions (AnswerType.FILE): files per answer and caption length. Each file has the
+# same size limit as an assignment PDF (MAX_PDF_MB).
+MAX_FILES_PER_ANSWER = 5
+MAX_FILE_CAPTION_CHARS = 300
+MAX_FILE_NAME_CHARS = 200
+# How long a signed link to a student's file works.
+FILE_LINK_SECONDS = 10 * 60
+
 # Work sessions: the most events one request may send, and how long a session can sit
 # idle before the next activity starts a new one.
 MAX_EVENTS_PER_BATCH = 100
@@ -87,6 +97,8 @@ SESSION_IDLE_MINUTES = 30
 RATE_LIMIT_DEFAULT = "60/minute"
 RATE_LIMIT_AI = "20/minute"
 RATE_LIMIT_PDF_UPLOAD = "10/hour"
+# Students attach several files per assignment, and replace them while revising.
+RATE_LIMIT_FILE_UPLOAD = "60/hour"
 # Sign-up, log-in, refresh and log-out. Low, to slow down password guessing.
 RATE_LIMIT_AUTH = "10/minute"
 
