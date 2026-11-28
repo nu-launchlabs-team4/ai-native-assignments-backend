@@ -1,12 +1,15 @@
 import json
 import uuid
+from typing import Any
 
 import httpx
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.assignments.models import Assignment, Course, Enrollment, Question
 from app.core.constants import AnswerType, Role
+from app.demo_assignments import DEMO_COURSES
 from app.seed import (
     PROFESSOR,
     STUDENTS,
@@ -75,10 +78,13 @@ def test_seed_is_safe_to_rerun(db_session: Session) -> None:
 
     assert second == first
     assert count(db_session, User) == 4
-    assert count(db_session, Course) == 1
-    assert count(db_session, Enrollment) == 3
-    assert count(db_session, Assignment) == 1
-    assert count(db_session, Question) == 3
+    # The first demo course plus the three real-assignment courses, each with three students.
+    assert count(db_session, Course) == 4
+    assert count(db_session, Enrollment) == 12
+    assert count(db_session, Assignment) == 1 + sum(len(c.assignments) for c in DEMO_COURSES)
+    assert count(db_session, Question) == 3 + sum(
+        len(a.fields.questions) for c in DEMO_COURSES for a in c.assignments
+    )
 
 
 def test_rerun_publishes_an_unpublished_demo_assignment(db_session: Session) -> None:
@@ -167,3 +173,49 @@ def test_supabase_admin_updates_an_existing_user() -> None:
 def test_secret_key_headers() -> None:
     assert supabase_headers("sb_secret_abc") == {"apikey": "sb_secret_abc"}
     assert supabase_headers("eyJlegacy")["Authorization"] == "Bearer eyJlegacy"
+
+
+def test_seed_adds_the_real_assignment_courses(db_session: Session) -> None:
+    result = seed(db_session, FakeAuthAdmin(), PASSWORD)
+
+    assert set(result.demo_join_codes) == {
+        "Databases (Demo)",
+        "Program Design (Demo)",
+        "Web Development (Demo)",
+    }
+    assignments = {a.title: a for a in db_session.scalars(select(Assignment))}
+    types = {
+        title: [q.answer_type for q in assignments[title].questions]
+        for title in ("HW 10: Concurrency control", "A3: JSON tree", "A3: Kambaz on Vercel")
+    }
+    assert types["HW 10: Concurrency control"] == [
+        AnswerType.TEXT,
+        AnswerType.GRAPH,
+        AnswerType.GRAPH,
+        AnswerType.TEXT,
+        AnswerType.FILE,
+    ]
+    assert types["A3: JSON tree"] == [AnswerType.CODE_PROJECT, AnswerType.TEXT]
+    assert types["A3: Kambaz on Vercel"] == [AnswerType.LINK, AnswerType.TEXT]
+
+    json_tree = assignments["A3: JSON tree"]
+    assert json_tree.previous_assignment_id == assignments["A2: JSON parser"].id
+    assert json_tree.rubric_points_visible is True
+    provided = [f for f in json_tree.questions[0].starter_files or [] if f["read_only"]]
+    assert {f["path"] for f in provided} == {"parser/JsonParser.java", "jsontree/JsonNode.java"}
+    assert all(a.published_at is not None for a in assignments.values())
+
+
+def test_a_student_can_start_every_real_assignment(
+    api: TestClient, db_session: Session, login_as: Any
+) -> None:
+    result = seed(db_session, FakeAuthAdmin(), PASSWORD)
+    login_as(Role.STUDENT, str(result.student_ids[0]))
+
+    listed = api.get("/student/assignments").json()
+    started = [
+        api.post("/submissions", json={"assignment_id": item["id"]}).status_code for item in listed
+    ]
+
+    assert len(listed) == 1 + sum(len(c.assignments) for c in DEMO_COURSES)
+    assert all(code == 201 for code in started)
