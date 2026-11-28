@@ -73,6 +73,8 @@ class SubmissionOut(BaseModel):
     updated_at: datetime
     attempt_answers: dict[uuid.UUID, str]
     revision_answers: dict[uuid.UUID, str]
+    # Set when the answers started from the student's work on the previous assignment.
+    started_from_submission_id: uuid.UUID | None = None
     # The assignment and its questions, so the workspace needs one request.
     assignment: AssignmentOut
 

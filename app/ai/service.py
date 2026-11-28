@@ -43,6 +43,14 @@ def _student_context(submission: Submission) -> str:
         f"Instructions: {assignment.instructions}",
         "Assignment questions:",
     ]
+    previous = assignment.previous_assignment
+    if previous is not None and submission.started_from_submission_id is not None:
+        sections.insert(
+            2,
+            f'This assignment builds on the student\'s earlier assignment "{previous.title}", '
+            f"which asked: {previous.instructions[:500] or '(no instructions)'}. Their submitted "
+            "answers to it were this attempt's starting point.",
+        )
 
     for question in assignment.questions:
         sections.append(
