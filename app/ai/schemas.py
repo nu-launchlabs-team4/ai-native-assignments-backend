@@ -31,6 +31,12 @@ class ChatMessageOut(BaseModel):
     created_at: datetime
 
 
+class InterviewQuestionsOut(BaseModel):
+    """Step 5's follow-up questions, written from the student's own work."""
+
+    questions: list[str]
+
+
 class ChatHistoryOut(BaseModel):
     """A submission's conversation with the AI tutor, oldest first."""
 
