@@ -21,6 +21,8 @@ from app.core.middleware import (
     register_exception_handlers,
 )
 from app.core.rate_limit import limiter
+from app.review.router import assignments_router as review_assignments_router
+from app.review.router import submissions_router as review_submissions_router
 from app.sessions.router import router as sessions_router
 from app.sessions.router import submission_sessions_router
 from app.submissions.router import router as submissions_router
@@ -65,6 +67,8 @@ for router in (
     sessions_router,
     submission_sessions_router,
     test_runs_router,
+    review_assignments_router,
+    review_submissions_router,
 ):
     app.include_router(router)
 

@@ -7,7 +7,7 @@ submission itself.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
@@ -24,6 +24,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.assignments.models import Assignment, enum_column
 from app.core.constants import EvaluationVerdict, Step, SubmissionStatus
 from app.core.database import Base
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class Submission(Base):
@@ -112,9 +116,13 @@ class StepEntry(Base):
         ForeignKey("questions.id", ondelete="CASCADE"), index=True
     )
     content: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Stamped by the app to the microsecond, like chat messages, so the professor's trail
+    # orders answers and messages on one clock.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, server_default=func.now()
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+        DateTime(timezone=True), default=_now, server_default=func.now(), onupdate=_now
     )
 
     submission: Mapped[Submission] = relationship(back_populates="entries")

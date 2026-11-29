@@ -27,6 +27,7 @@ app/
   submissions/      submissions and step entries
   ai/               AI tutor chat and generation; llm.py picks the model (AI_PROVIDER)
   sessions/         work sessions and activity events
+  review/           the professor's review: submissions list, summary and trail (read-only)
   test_runs/        running a code project's tests in an E2B sandbox; runner.py picks it (TEST_RUNNER)
   main.py           builds the app, adds middleware, includes routers, /health
 tests/
