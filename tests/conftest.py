@@ -11,6 +11,8 @@ os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
 os.environ.setdefault("SUPABASE_PUBLISHABLE_KEY", "test-key")
 # Tests never shell out to Claude Code or call the API: the AI uses canned replies.
 os.environ["AI_PROVIDER"] = "fake"
+# Students' tests never run in a real sandbox here: the runner returns canned results.
+os.environ["TEST_RUNNER"] = "fake"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402

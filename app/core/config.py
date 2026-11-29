@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     # From `claude setup-token`: logs the Claude Code CLI in inside Docker. A secret.
     claude_code_oauth_token: str | None = None
+    # Where students' tests run (app/test_runs/runner.py): e2b, a hosted sandbox with
+    # E2B_API_KEY, or fake, canned results for tests and working offline.
+    test_runner: Literal["e2b", "fake"] = "e2b"
+    e2b_api_key: str | None = None
+    # The sandbox template with Java, JUnit, Python and pytest (app/test_runs/sandbox_template.py).
+    e2b_template: str = "ai-native-test-runner"
     allowed_origins: str = "http://localhost:3000"  # comma-separated
     # Emails that become professors when they sign up or log in. Comma-separated.
     professor_emails: str = ""

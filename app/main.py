@@ -24,6 +24,7 @@ from app.sessions.router import router as sessions_router
 from app.sessions.router import submission_sessions_router
 from app.submissions.router import router as submissions_router
 from app.submissions.router import student_router
+from app.test_runs.router import router as test_runs_router
 from app.users.router import auth_router
 from app.users.router import router as users_router
 
@@ -61,6 +62,7 @@ for router in (
     ai_router,
     sessions_router,
     submission_sessions_router,
+    test_runs_router,
 ):
     app.include_router(router)
 

@@ -110,6 +110,7 @@ def create_assignment(db: Session, professor: CurrentUser, body: AssignmentCreat
         help_level=body.help_level,
         final_check=body.final_check,
         rubric_points_visible=body.rubric_points_visible,
+        test_runs_enabled=body.test_runs_enabled,
         previous_assignment_id=_previous_assignment(db, course.id, body.previous_assignment_id),
         questions=_questions(body),
     )
@@ -150,6 +151,7 @@ def update_assignment(
     assignment.help_level = body.help_level
     assignment.final_check = body.final_check
     assignment.rubric_points_visible = body.rubric_points_visible
+    assignment.test_runs_enabled = body.test_runs_enabled
     assignment.previous_assignment_id = _previous_assignment(
         db, assignment.course_id, body.previous_assignment_id, assignment.id
     )

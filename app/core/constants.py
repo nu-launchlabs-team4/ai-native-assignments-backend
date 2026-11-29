@@ -71,6 +71,28 @@ class ActivityEventType(StrEnum):
     TAB_RETURN = "tab_return"
     # Recorded by the backend on every answer save; the browser can't send these.
     SNAPSHOT = "snapshot"
+    # Recorded by the backend when the student runs their tests. Context, never a score.
+    TEST_RUN = "test_run"
+
+
+class RunStatus(StrEnum):
+    """How a run of the student's tests ended."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    # The run finished but found no tests to run.
+    NO_TESTS = "no_tests"
+    # No results: the code didn't compile, or the test runner crashed.
+    ERROR = "error"
+    TIMED_OUT = "timed_out"
+
+
+class CaseOutcome(StrEnum):
+    """One test's result in a run."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
 
 
 class Role(StrEnum):
@@ -100,6 +122,17 @@ MAX_PROJECT_PATH_CHARS = 200
 MAX_PROJECT_FILE_CHARS_FOR_AI = 8_000
 MAX_PROJECT_CHARS_FOR_AI = 40_000
 
+# Running a code project's tests (app/test_runs): the languages a sandbox can run (Monaco
+# language ids), how long one run may take, and how much of its results are kept.
+TEST_RUN_LANGUAGES = ("java", "python")
+TEST_RUN_TIMEOUT_SECONDS = 60
+MAX_TEST_OUTPUT_CHARS = 20_000
+MAX_TEST_MESSAGE_CHARS = 1_000
+MAX_TESTS_PER_RUN = 500
+MAX_TEST_REPORT_BYTES = 2_000_000
+# The runs a submission lists, newest first.
+MAX_TEST_RUNS_LISTED = 50
+
 # A question's grading rubric: criteria, each with a title, a description and points.
 MAX_RUBRIC_CRITERIA = 20
 MAX_RUBRIC_TITLE_CHARS = 120
@@ -122,6 +155,8 @@ RATE_LIMIT_AI = "20/minute"
 RATE_LIMIT_PDF_UPLOAD = "10/hour"
 # Students attach several files per assignment, and replace them while revising.
 RATE_LIMIT_FILE_UPLOAD = "60/hour"
+# Each test run starts a sandbox, so runs are limited per minute and per hour.
+RATE_LIMIT_TEST_RUN = "10/minute;60/hour"
 # Sign-up, log-in, refresh and log-out. Low, to slow down password guessing.
 RATE_LIMIT_AUTH = "10/minute"
 

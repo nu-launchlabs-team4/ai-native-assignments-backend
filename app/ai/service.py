@@ -15,6 +15,8 @@ from app.core.constants import AIPolicy, Step, SubmissionStatus
 from app.core.security import CurrentUser
 from app.submissions import answers as answer_rules
 from app.submissions.models import Submission
+from app.test_runs import service as test_runs
+from app.test_runs.models import TestRun
 
 MAX_REPLY_TOKENS = 700
 PROMPT_DIR = Path(__file__).parent / "prompts"
@@ -33,7 +35,9 @@ def _load_prompt(help_level: str) -> str:
         ) from exc
 
 
-def _student_context(submission: Submission) -> str:
+def _student_context(
+    submission: Submission, latest_runs: dict[uuid.UUID, TestRun] | None = None
+) -> str:
     """Build context using only this assignment and this student's saved work."""
     assignment = submission.assignment
     questions = {question.id: question for question in assignment.questions}
@@ -89,6 +93,11 @@ def _student_context(submission: Submission) -> str:
             if question is not None:
                 shown = answer_rules.describe(question, answer)
                 sections.append(f"Question {question.position} answer:\n{shown}")
+
+    for question in assignment.questions:
+        run = (latest_runs or {}).get(question.id)
+        if run is not None:
+            sections.append(test_runs.describe_for_tutor(question.position, run))
 
     if submission.approach_note:
         sections.append(f"Student's approach note: {submission.approach_note}")
@@ -182,7 +191,7 @@ def send_message(
         ) from exc
 
     prompt = _load_prompt(submission.assignment.help_level.value)
-    context = _student_context(submission)
+    context = _student_context(submission, test_runs.latest_runs(db, submission.id))
 
     previous_messages = db.scalars(
         select(ChatMessage)

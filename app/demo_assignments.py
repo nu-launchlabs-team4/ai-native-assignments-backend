@@ -25,12 +25,50 @@ public interface JsonParser<T> {
 }
 """
 
+INVALID_JSON_EXCEPTION = """package parser;
+
+/** Thrown by a JsonParser when the characters read so far can't be valid Json. */
+public class InvalidJsonException extends Exception {
+  public InvalidJsonException(String message) {
+    super(message);
+  }
+}
+"""
+
 JSON_NODE = """package jsontree;
 
 /** A node in the Json hierarchy. */
 public abstract class JsonNode {
   /** This node as a well-formatted Json string, two spaces per level of nesting. */
   public abstract String prettyPrint();
+}
+"""
+
+# The course's own tests for A3, which students run from the workspace (backend #56).
+JSON_STRING_TEST = """package jsontree;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import org.junit.jupiter.api.Test;
+
+/** The course's tests for JsonString. Add your own tests beside these. */
+class JsonStringTest {
+  @Test
+  void prettyPrintQuotesTheValue() {
+    assertEquals("\\"hello\\"", new JsonString("hello").prettyPrint());
+  }
+
+  @Test
+  void equalStringsAreEqual() {
+    assertEquals(new JsonString("a"), new JsonString("a"));
+    assertEquals(new JsonString("a").hashCode(), new JsonString("a").hashCode());
+  }
+
+  @Test
+  void differentStringsAreNotEqual() {
+    assertNotEquals(new JsonString("a"), new JsonString("b"));
+  }
 }
 """
 
@@ -140,6 +178,7 @@ PROGRAM_DESIGN = DemoCourse(
                         "Write a Json validator that reads one character at a time and "
                         "implements the provided JsonParser interface."
                     ),
+                    "test_runs_enabled": True,
                     "questions": [
                         {
                             "prompt": "Implement JsonValidator in the parser package.",
@@ -149,6 +188,11 @@ PROGRAM_DESIGN = DemoCourse(
                                 {
                                     "path": "parser/JsonParser.java",
                                     "content": JSON_PARSER_INTERFACE,
+                                    "read_only": True,
+                                },
+                                {
+                                    "path": "parser/InvalidJsonException.java",
+                                    "content": INVALID_JSON_EXCEPTION,
                                     "read_only": True,
                                 },
                                 {
@@ -175,6 +219,7 @@ PROGRAM_DESIGN = DemoCourse(
                         "parser that returns the tree. Only JDK classes; no new public methods."
                     ),
                     "rubric_points_visible": True,
+                    "test_runs_enabled": True,
                     "questions": [
                         {
                             "prompt": (
@@ -191,8 +236,18 @@ PROGRAM_DESIGN = DemoCourse(
                                     "read_only": True,
                                 },
                                 {
+                                    "path": "parser/InvalidJsonException.java",
+                                    "content": INVALID_JSON_EXCEPTION,
+                                    "read_only": True,
+                                },
+                                {
                                     "path": "jsontree/JsonNode.java",
                                     "content": JSON_NODE,
+                                    "read_only": True,
+                                },
+                                {
+                                    "path": "test/jsontree/JsonStringTest.java",
+                                    "content": JSON_STRING_TEST,
                                     "read_only": True,
                                 },
                             ],

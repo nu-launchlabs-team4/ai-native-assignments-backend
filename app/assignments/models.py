@@ -92,6 +92,8 @@ class Assignment(Base):
     rubric_points_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    # Whether students can run their code projects' tests in a sandbox (app/test_runs).
+    test_runs_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # An earlier assignment in the same course that this one builds on. Starting this one
     # copies the student's submitted answers to it into the matching questions.
     previous_assignment_id: Mapped[uuid.UUID | None] = mapped_column(

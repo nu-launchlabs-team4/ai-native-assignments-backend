@@ -27,6 +27,7 @@ app/
   submissions/      submissions and step entries
   ai/               AI tutor chat and generation; llm.py picks the model (AI_PROVIDER)
   sessions/         work sessions and activity events
+  test_runs/        running a code project's tests in an E2B sandbox; runner.py picks it (TEST_RUNNER)
   main.py           builds the app, adds middleware, includes routers, /health
 tests/
 ```
@@ -55,7 +56,7 @@ A feature owns its own models.
 - **Errors:** every error response has the shape `{"error": {"code", "message", "request_id"}}`. This covers HTTP errors, validation errors (422), rate limits (429) and unhandled errors (500). A 500 response never includes a stack trace.
 - **Rate limits:** slowapi keys on the user id when the request is authenticated, else on the client IP.
   - The default limit is `RATE_LIMIT_DEFAULT` (60/minute).
-  - Use `@limiter.limit(RATE_LIMIT_AI)` on AI routes, `@limiter.limit(RATE_LIMIT_PDF_UPLOAD)` on PDF upload and `@limiter.limit(RATE_LIMIT_FILE_UPLOAD)` on answer files. A route with `@limiter.limit` must take `request: Request`.
+  - Use `@limiter.limit(RATE_LIMIT_AI)` on AI routes, `@limiter.limit(RATE_LIMIT_PDF_UPLOAD)` on PDF upload and `@limiter.limit(RATE_LIMIT_FILE_UPLOAD)` on answer files and `@limiter.limit(RATE_LIMIT_TEST_RUN)` on test runs. A route with `@limiter.limit` must take `request: Request`.
 - **Files:** Supabase Storage through `app/assignments/storage.py` (`upload`, `signed_url`), with `SUPABASE_SERVICE_ROLE_KEY`. Both buckets are private: assignment PDFs (`SUPABASE_PDF_BUCKET`) and answer files (`SUPABASE_FILES_BUCKET`, under `<submission>/<question>/`). Check a file's kind by its first bytes, never its name, and give people signed links, never public ones.
 - **Auth:** `/auth/signup`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/forgot-password`, `/auth/reset-password` and `/auth/resend-confirmation` (in `app/users`). The backend calls Supabase Auth over REST (`app/users/supabase_auth.py`) and puts the tokens in httpOnly, SameSite=Lax cookies (`access_token`, `refresh_token`), never in a response body.
   - `get_current_user` reads the `access_token` cookie, verifies it with Supabase's public keys (ES256 through JWKS, so there's no JWT secret), and loads the role from the `users` table. No cookie or a bad token gives 401; an expired one gives 401 "Session expired", and the frontend then calls `/auth/refresh`.
@@ -80,6 +81,7 @@ docker compose run --rm api pytest
 - Every route gets a test. Mock the database and the LLM so tests run without Supabase or API keys.
 - Never commit secrets, and never print, cat or log `.env`. This repo is public.
 - AI features call the model only through `get_llm()` in `app/ai/llm.py`. `AI_PROVIDER=claude_code` (the default) uses your own Claude Code login with every tool off, for local development only; `anthropic` uses `ANTHROPIC_API_KEY` for staging and the showcase; `fake` gives canned replies (the tests use it). See the `ai-feature` skill.
+- Students' code never runs in the API process. Tests run only through `get_runner()` in `app/test_runs/runner.py`: `e2b` (a fresh sandbox per run, internet off) or `fake` (the tests use it). See `docs/test-runner.md`.
 - The AI never returns full solutions, and it never produces cheating scores. Review priority is always `routine`, `worth_reviewing` or `needs_conversation`, with reasons.
 - Keep PRs small, with one feature each.
 - Branch names follow `type/issue-number-short-name`, where `type` is `feature`, `fix`, `chore` or `docs`. For example, `feature/10-ai-chat`. Never commit to `main`. See the `git-workflow` skill.

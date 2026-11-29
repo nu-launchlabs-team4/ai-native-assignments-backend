@@ -202,7 +202,14 @@ def test_seed_adds_the_real_assignment_courses(db_session: Session) -> None:
     assert json_tree.previous_assignment_id == assignments["A2: JSON parser"].id
     assert json_tree.rubric_points_visible is True
     provided = [f for f in json_tree.questions[0].starter_files or [] if f["read_only"]]
-    assert {f["path"] for f in provided} == {"parser/JsonParser.java", "jsontree/JsonNode.java"}
+    assert {f["path"] for f in provided} == {
+        "parser/JsonParser.java",
+        "parser/InvalidJsonException.java",
+        "jsontree/JsonNode.java",
+        "test/jsontree/JsonStringTest.java",
+    }
+    # The course's JUnit tests run from the workspace (backend #56).
+    assert json_tree.test_runs_enabled is True
     assert all(a.published_at is not None for a in assignments.values())
 
 

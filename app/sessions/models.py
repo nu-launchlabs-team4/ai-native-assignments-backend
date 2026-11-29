@@ -51,6 +51,7 @@ class ActivityEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # paste: {"characters": n}. snapshot: {"answers": {question_id: text}}. Never pasted text.
+    # test_run: {"test_run_id", "status", "passed", "failed"}.
     detail: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     session: Mapped[WorkSession] = relationship(back_populates="events")
