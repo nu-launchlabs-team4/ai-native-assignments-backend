@@ -4,15 +4,18 @@ Every answer is stored as one string per question. Most types are plain text. A 
 answer is a JSON object of label to URL: {"Deployed app": "https://…"}. A file answer is a
 JSON list of the files the student uploaded: [{"path": …, "name": …, "caption": …}]. A graph
 answer is a directed graph: {"nodes": [{"id", "label"}], "edges": [{"from", "to", "label"}]}.
+A code project answer is its files: {"jsontree/JsonNode.java": "…", …}.
 """
 
 import json
+import re
 import uuid
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
 from app.assignments.models import Question
+from app.assignments.schemas import PROJECT_PATH_PATTERN
 from app.core.constants import (
     MAX_FILE_CAPTION_CHARS,
     MAX_FILE_NAME_CHARS,
@@ -21,6 +24,10 @@ from app.core.constants import (
     MAX_GRAPH_EDGES,
     MAX_GRAPH_NODE_LABEL_CHARS,
     MAX_GRAPH_NODES,
+    MAX_PROJECT_CHARS_FOR_AI,
+    MAX_PROJECT_FILE_CHARS_FOR_AI,
+    MAX_PROJECT_FILES,
+    MAX_PROJECT_PATH_CHARS,
     MAX_URL_CHARS,
     AnswerType,
 )
@@ -40,6 +47,12 @@ TOO_BIG_GRAPH = f"A graph can have at most {MAX_GRAPH_NODES} nodes and {MAX_GRAP
 BAD_EDGE = "Each arrow must join two different nodes of the graph"
 DUPLICATE_EDGE = "The graph has the same arrow twice"
 BAD_EDGE_LABEL = f"An arrow's label can be at most {MAX_GRAPH_EDGE_LABEL_CHARS} characters"
+NOT_A_PROJECT = "A code project answer must be an object of file path to its code"
+TOO_MANY_PROJECT_FILES = f"A code project can have at most {MAX_PROJECT_FILES} files"
+BAD_PROJECT_PATH = (
+    "File paths use letters, digits, - and _, with / between folders, such as src/Main.java"
+)
+_PROJECT_PATH = re.compile(PROJECT_PATH_PATTERN)
 
 
 def parse_links(content: str) -> dict[str, str]:
@@ -101,8 +114,27 @@ def parse_graph(content: str) -> tuple[list[dict[str, str]], list[dict[str, str]
     )
 
 
+def parse_project(content: str) -> dict[str, str]:
+    """A code project answer's files by path. An empty or unreadable answer has none."""
+    try:
+        data = json.loads(content) if content.strip() else {}
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(path): code for path, code in data.items() if isinstance(code, str)}
+
+
+def starter_project(question: Question) -> dict[str, str]:
+    """The files a code project question starts with, by path."""
+    return {str(f["path"]): str(f.get("content", "")) for f in question.starter_files or []}
+
+
 def check_answer(question: Question, content: str, submission_id: uuid.UUID) -> None:
     """Refuse a saved answer whose shape is wrong for its question. Drafts may be incomplete."""
+    if question.answer_type == AnswerType.CODE_PROJECT:
+        _check_project(question, content)
+        return
     if question.answer_type == AnswerType.GRAPH:
         _check_graph(content)
         return
@@ -197,6 +229,31 @@ def _check_graph(content: str) -> None:
         pairs.add((edge["from"], edge["to"]))
 
 
+def _check_project(question: Question, content: str) -> None:
+    if not content.strip():
+        return
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_PROJECT) from exc
+    if not isinstance(data, dict) or not all(isinstance(code, str) for code in data.values()):
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_PROJECT)
+    if len(data) > MAX_PROJECT_FILES:
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=TOO_MANY_PROJECT_FILES)
+    for path in data:
+        if len(path) > MAX_PROJECT_PATH_CHARS or not _PROJECT_PATH.match(path):
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=BAD_PROJECT_PATH)
+    # Provided code stays as provided: a read-only starter file can't change or go missing.
+    for starter in question.starter_files or []:
+        if starter.get("read_only") and data.get(str(starter["path"])) != starter.get(
+            "content", ""
+        ):
+            raise HTTPException(
+                status_code=HTTP_UNPROCESSABLE,
+                detail=f"{starter['path']} is provided by the assignment and can't be changed",
+            )
+
+
 def _has_string_keys(item: object, keys: set[str]) -> bool:
     return (
         isinstance(item, dict)
@@ -207,7 +264,12 @@ def _has_string_keys(item: object, keys: set[str]) -> bool:
 
 def is_answered(question: Question, content: str) -> bool:
     """Whether the question counts as answered: text written, every link given, a file, or a
-    graph with a node."""
+    graph with a node, or a code project with the student's own change."""
+    if question.answer_type == AnswerType.CODE_PROJECT:
+        # Untouched starter files don't count, like untouched starter code.
+        return parse_project(content) != starter_project(question) and any(
+            code.strip() for code in parse_project(content).values()
+        )
     if question.answer_type == AnswerType.GRAPH:
         return len(parse_graph(content)[0]) > 0
     if question.answer_type == AnswerType.FILE:
@@ -221,7 +283,10 @@ def is_answered(question: Question, content: str) -> bool:
 def describe(question: Question, content: str) -> str:
     """The answer as the AI tutor reads it. Links are text only: nothing ever opens them.
     Files are their names and the student's captions. A graph is its nodes and arrows, with
-    no analysis: spotting a cycle is the student's job."""
+    no analysis: spotting a cycle is the student's job. A code project is its files, each
+    and all of them capped so the context stays bounded."""
+    if question.answer_type == AnswerType.CODE_PROJECT:
+        return _describe_project(question, content)
     if question.answer_type == AnswerType.GRAPH:
         return _describe_graph(content)
     if question.answer_type == AnswerType.FILE:
@@ -254,3 +319,23 @@ def _describe_graph(content: str) -> str:
         for e in edges
     ]
     return f"Graph nodes: {', '.join(names.values())}\nArrows: {', '.join(arrows) or 'none'}"
+
+
+def _describe_project(question: Question, content: str) -> str:
+    files = parse_project(content)
+    if not files:
+        return "(no files yet)"
+    read_only = {str(f["path"]) for f in question.starter_files or [] if f.get("read_only")}
+    parts: list[str] = []
+    budget = MAX_PROJECT_CHARS_FOR_AI
+    for path in sorted(files):
+        code = files[path]
+        if len(code) > MAX_PROJECT_FILE_CHARS_FOR_AI:
+            code = code[:MAX_PROJECT_FILE_CHARS_FOR_AI] + "\n… (cut short)"
+        if budget - len(code) < 0:
+            parts.append(f"(and {len(files) - len(parts)} more files, left out for length)")
+            break
+        budget -= len(code)
+        note = " (provided by the assignment, read-only)" if path in read_only else ""
+        parts.append(f"--- {path}{note} ---\n{code}")
+    return "\n".join(parts)

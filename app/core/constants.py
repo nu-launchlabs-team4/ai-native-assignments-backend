@@ -46,6 +46,8 @@ class AnswerType(StrEnum):
     FILE = "file"
     # A directed graph drawn in the browser: a precedence graph or a waits-for graph.
     GRAPH = "graph"
+    # Several code files in one answer, such as a package of classes and their tests.
+    CODE_PROJECT = "code_project"
 
 
 class SubmissionStatus(StrEnum):
@@ -90,6 +92,13 @@ MAX_FILE_CAPTION_CHARS = 300
 MAX_FILE_NAME_CHARS = 200
 # How long a signed link to a student's file works.
 FILE_LINK_SECONDS = 10 * 60
+
+# Code project questions (AnswerType.CODE_PROJECT): files of code in one answer.
+MAX_PROJECT_FILES = 50
+MAX_PROJECT_PATH_CHARS = 200
+# How much of a project the AI tutor reads: each file, and all of them together.
+MAX_PROJECT_FILE_CHARS_FOR_AI = 8_000
+MAX_PROJECT_CHARS_FOR_AI = 40_000
 
 # A question's grading rubric: criteria, each with a title, a description and points.
 MAX_RUBRIC_CRITERIA = 20

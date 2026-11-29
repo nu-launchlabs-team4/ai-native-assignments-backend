@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.assignments.schemas import MAX_QUESTIONS, AssignmentOut
 from app.core.constants import EvaluationVerdict, Step, SubmissionStatus
 
-MAX_ANSWER_CHARS = 50_000
+# Room for a code project: a package of classes and their tests.
+MAX_ANSWER_CHARS = 200_000
 MAX_APPROACH_NOTE_CHARS = 1_000
 MAX_TEST_CASE_CHARS = 10_000
 MAX_INTERVIEW_QUESTION_CHARS = 2_000

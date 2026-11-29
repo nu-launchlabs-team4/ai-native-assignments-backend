@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.core.constants import (
     MAX_LINK_LABEL_CHARS,
     MAX_LINKS_PER_QUESTION,
+    MAX_PROJECT_FILES,
+    MAX_PROJECT_PATH_CHARS,
     MAX_RUBRIC_CRITERIA,
     MAX_RUBRIC_DESCRIPTION_CHARS,
     MAX_RUBRIC_POINTS,
@@ -61,6 +63,22 @@ LinkLabel = Annotated[
 ]
 
 
+# A file path inside a code project: relative, with folders, such as jsontree/JsonNode.java.
+# Names of letters, digits, - and _ joined by single dots, so no "..", leading / or dot.
+PROJECT_PATH_PATTERN = (
+    r"^[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*(?:/[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*)*$"
+)
+
+
+class StarterFile(BaseModel):
+    """A file a code project starts with, such as an interface the assignment provides."""
+
+    path: str = Field(min_length=1, max_length=MAX_PROJECT_PATH_CHARS, pattern=PROJECT_PATH_PATTERN)
+    content: str = Field(default="", max_length=MAX_STARTER_CODE_CHARS)
+    # Provided code the student mustn't change.
+    read_only: bool = False
+
+
 class RubricCriterion(BaseModel):
     """One thing the professor grades, such as "Precedence graph correct", and its points."""
 
@@ -83,15 +101,29 @@ class QuestionCreate(BaseModel):
     starter_code: str | None = Field(default=None, max_length=MAX_STARTER_CODE_CHARS)
     # Link questions only: what each link is, such as "Deployed app" and "Source repository".
     link_labels: list[LinkLabel] | None = Field(default=None, max_length=MAX_LINKS_PER_QUESTION)
+    # Code project questions only: the files students start with.
+    starter_files: list[StarterFile] | None = Field(default=None, max_length=MAX_PROJECT_FILES)
     # How the professor grades this question. Optional; the tutor points feedback at it.
     rubric: list[RubricCriterion] | None = Field(default=None, max_length=MAX_RUBRIC_CRITERIA)
 
     @model_validator(mode="after")
     def check_language(self) -> Self:
-        if self.answer_type == AnswerType.CODE and self.language is None:
+        coded = self.answer_type in (AnswerType.CODE, AnswerType.CODE_PROJECT)
+        if coded and self.language is None:
             raise ValueError("Code questions need a language, such as python")
-        if self.answer_type != AnswerType.CODE and self.language is not None:
+        if not coded and self.language is not None:
             raise ValueError("Only code questions have a language")
+        return self
+
+    @model_validator(mode="after")
+    def check_starter_files(self) -> Self:
+        if self.starter_files is None:
+            return self
+        if self.answer_type != AnswerType.CODE_PROJECT:
+            raise ValueError("Only code project questions have starter files")
+        paths = [file.path for file in self.starter_files]
+        if len(set(paths)) != len(paths):
+            raise ValueError("Each starter file needs a different path")
         return self
 
     @model_validator(mode="after")
@@ -117,6 +149,7 @@ class QuestionOut(BaseModel):
     language: str | None
     starter_code: str | None
     link_labels: list[str] | None
+    starter_files: list[StarterFile] | None
     rubric: list[RubricCriterionOut] | None
 
 

@@ -22,6 +22,7 @@ from app.assignments.schemas import (
     CourseOut,
     EnrollmentOut,
     JoinCourseIn,
+    QuestionCreate,
 )
 from app.core.constants import MAX_PDF_MB
 from app.core.security import CurrentUser
@@ -179,9 +180,7 @@ def _questions(body: AssignmentFields) -> list[Question]:
             answer_type=question.answer_type,
             language=question.language,
             starter_code=question.starter_code,
-            answer_options=(
-                {"link_labels": question.link_labels} if question.link_labels is not None else None
-            ),
+            answer_options=_answer_options(question),
             rubric=(
                 [criterion.model_dump() for criterion in question.rubric]
                 if question.rubric
@@ -190,6 +189,15 @@ def _questions(body: AssignmentFields) -> list[Question]:
         )
         for position, question in enumerate(body.questions, start=1)
     ]
+
+
+def _answer_options(question: QuestionCreate) -> dict[str, object] | None:
+    """The settings that depend on the answer type, or None when there are none."""
+    if question.link_labels is not None:
+        return {"link_labels": question.link_labels}
+    if question.starter_files is not None:
+        return {"starter_files": [file.model_dump() for file in question.starter_files]}
+    return None
 
 
 def upload_assignment_pdf(

@@ -129,6 +129,12 @@ class Question(Base):
     assignment: Mapped[Assignment] = relationship(back_populates="questions")
 
     @property
+    def starter_files(self) -> list[dict[str, object]] | None:
+        """The files a code project question starts with. None for other answer types."""
+        files = (self.answer_options or {}).get("starter_files")
+        return [dict(file) for file in files] if isinstance(files, list) else None
+
+    @property
     def link_labels(self) -> list[str] | None:
         """The links a link question asks for, in order. None for other answer types."""
         labels = (self.answer_options or {}).get("link_labels")
