@@ -103,7 +103,8 @@ def test_the_professor_lists_their_assignments_submissions(
         (in_progress["id"], "grace@uni.edu", "in_progress"),
     ]
     assert body["submissions"][0]["submitted_at"] is not None
-    assert all(s["review_priority"] is None for s in body["submissions"])
+    # Submitting writes the summary (the fake model's reply isn't JSON, so it's the fallback).
+    assert [s["review_priority"] for s in body["submissions"]] == ["worth_reviewing", None]
 
 
 def test_the_review_priority_comes_from_the_summary(
@@ -151,15 +152,16 @@ def test_the_review_has_no_summary_until_one_is_written(
 ) -> None:
     add_user(db_session, STUDENT_ID, "ada@uni.edu")
     assignment = make_assignment(api, login_as, db_session)
-    finished = submitted(api, login_as, assignment)
+    submission = start(api, login_as, assignment)
 
     login_as(Role.PROFESSOR, PROFESSOR_ID)
-    body = api.get(f"/submissions/{finished['id']}/review").json()
+    body = api.get(f"/submissions/{submission['id']}/review").json()
 
-    assert body["id"] == finished["id"]
+    assert body["id"] == submission["id"]
     assert body["assignment_title"] == "Week 3"
     assert body["student_name"] == "ada@uni.edu"
-    assert body["status"] == "submitted"
+    assert body["status"] == "in_progress"
+    assert body["submitted_at"] is None
     assert body["summary"] is None
 
 
