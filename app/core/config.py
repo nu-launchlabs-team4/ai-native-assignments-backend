@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # Server-only key that can write to Storage. Optional so the app starts without it.
     supabase_service_role_key: str | None = None
     supabase_pdf_bucket: str = "assignment-pdfs"
+    # Private bucket for files students attach to their answers (diagrams, PDFs, screenshots).
+    supabase_files_bucket: str = "submission-files"
     # Which model the AI features use (app/ai/llm.py): claude_code while developing
     # (local only), anthropic with the API key for staging and the showcase, fake offline.
     ai_provider: Literal["claude_code", "anthropic", "fake"] = "claude_code"

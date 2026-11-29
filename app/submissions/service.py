@@ -250,7 +250,7 @@ def _check_question_ids(submission: Submission, question_ids: Iterable[uuid.UUID
 def _check_answer_shapes(submission: Submission, answers: AnswerMap) -> None:
     questions = {question.id: question for question in submission.assignment.questions}
     for question_id, content in answers.items():
-        answer_rules.check_answer(questions[question_id], content)
+        answer_rules.check_answer(questions[question_id], content, submission.id)
 
 
 def _require_every_question_answered(submission: Submission, step: Step) -> None:

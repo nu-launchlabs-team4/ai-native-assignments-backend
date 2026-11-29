@@ -88,3 +88,19 @@ class StudentAssignmentOut(BaseModel):
     submission_id: uuid.UUID | None
     status: SubmissionStatus | None
     current_step: Step | None
+
+
+class UploadedFileOut(BaseModel):
+    """A file just stored for a file question. Add it to the answer to keep it."""
+
+    path: str
+    name: str
+    content_type: str
+    size: int
+
+
+class FileLinkOut(BaseModel):
+    """A link that opens a private answer file for a few minutes."""
+
+    url: str
+    expires_in: int
