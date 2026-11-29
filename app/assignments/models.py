@@ -92,11 +92,17 @@ class Assignment(Base):
     rubric_points_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    # An earlier assignment in the same course that this one builds on. Starting this one
+    # copies the student's submitted answers to it into the matching questions.
+    previous_assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assignments.id", ondelete="SET NULL")
+    )
     # Null while the assignment is a draft that students can't see.
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     course: Mapped[Course] = relationship(back_populates="assignments")
+    previous_assignment: Mapped["Assignment | None"] = relationship(remote_side="Assignment.id")
     questions: Mapped[list["Question"]] = relationship(
         back_populates="assignment",
         cascade="all, delete-orphan",

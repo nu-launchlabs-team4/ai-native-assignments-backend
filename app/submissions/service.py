@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.assignments.models import Assignment, Course, Enrollment
-from app.core.constants import Step, SubmissionStatus
+from app.core.constants import AnswerType, Step, SubmissionStatus
 from app.core.security import CurrentUser
 from app.sessions import service as sessions_service
 from app.submissions import answers as answer_rules
@@ -70,6 +70,8 @@ def start_submission(
     submission = Submission(assignment_id=assignment.id, student_id=student_id)
     db.add(submission)
     try:
+        db.flush()
+        _start_from_previous(db, assignment, submission)
         db.commit()
     except IntegrityError:
         # Two requests raced to start it, such as two open tabs. Use the winner's.
@@ -81,6 +83,45 @@ def start_submission(
     db.refresh(submission)
     logger.info("Submission started submission_id=%s", submission.id)
     return SubmissionOut.model_validate(submission), True
+
+
+def _start_from_previous(db: Session, assignment: Assignment, submission: Submission) -> None:
+    """When the assignment builds on an earlier one, start from the student's submitted
+    answers to it: each copied into the question at the same position with the same answer
+    type, if it fits this question's rules (a project's read-only files stay as provided)."""
+    if assignment.previous_assignment_id is None:
+        return
+    previous = db.scalar(
+        select(Submission).where(
+            Submission.assignment_id == assignment.previous_assignment_id,
+            Submission.student_id == submission.student_id,
+            Submission.status == SubmissionStatus.SUBMITTED,
+        )
+    )
+    if previous is None:
+        return
+    # The revision is the student's final work; an older submission may only have an attempt.
+    earlier = previous.answers_for(Step.REVISE) or previous.answers_for(Step.ATTEMPT)
+    earlier_questions = {question.position: question for question in previous.assignment.questions}
+    for question in assignment.questions:
+        match = earlier_questions.get(question.position)
+        if match is None or match.answer_type != question.answer_type:
+            continue
+        content = earlier.get(match.id, "")
+        if question.answer_type == AnswerType.CODE_PROJECT:
+            content = answer_rules.with_starter_files(question, content)
+        if not content.strip():
+            continue
+        try:
+            answer_rules.check_answer(question, content, submission.id)
+        except HTTPException:
+            # It doesn't fit this question (an uploaded file, a renamed link): start fresh.
+            continue
+        submission.entries.append(
+            StepEntry(step=Step.ATTEMPT, question_id=question.id, content=content)
+        )
+    submission.started_from_submission_id = previous.id
+    logger.info("Submission started from previous_submission_id=%s", previous.id)
 
 
 def get_submission(db: Session, student: CurrentUser, submission_id: uuid.UUID) -> SubmissionOut:

@@ -44,6 +44,10 @@ class Submission(Base):
         enum_column(SubmissionStatus), default=SubmissionStatus.IN_PROGRESS
     )
     current_step: Mapped[Step] = mapped_column(enum_column(Step), default=Step.ATTEMPT)
+    # The student's submission to the previous assignment that this one started from, if any.
+    started_from_submission_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("submissions.id", ondelete="SET NULL")
+    )
 
     # Attempt step: asked before the AI unlocks.
     confidence: Mapped[int | None] = mapped_column(SmallInteger)

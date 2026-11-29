@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 COURSE_NOT_FOUND = "Course not found"
 ASSIGNMENT_NOT_FOUND = "Assignment not found"
 ALREADY_PUBLISHED = "This assignment is published, so it can't be changed"
+NOT_A_PREVIOUS_ASSIGNMENT = "It can only build on another assignment in the same course"
 UNKNOWN_JOIN_CODE = "No course has that code. Check it with your professor."
 PDF_TOO_LARGE = f"PDF must be {MAX_PDF_MB} MB or smaller"
 NOT_A_PDF = "File must be a PDF"
@@ -109,6 +110,7 @@ def create_assignment(db: Session, professor: CurrentUser, body: AssignmentCreat
         help_level=body.help_level,
         final_check=body.final_check,
         rubric_points_visible=body.rubric_points_visible,
+        previous_assignment_id=_previous_assignment(db, course.id, body.previous_assignment_id),
         questions=_questions(body),
     )
     db.add(assignment)
@@ -148,6 +150,9 @@ def update_assignment(
     assignment.help_level = body.help_level
     assignment.final_check = body.final_check
     assignment.rubric_points_visible = body.rubric_points_visible
+    assignment.previous_assignment_id = _previous_assignment(
+        db, assignment.course_id, body.previous_assignment_id, assignment.id
+    )
     # Positions are unique per assignment, so the old questions go before the new ones
     # arrive. Drafts have no submissions, so no student answers point at them.
     assignment.questions.clear()
@@ -189,6 +194,23 @@ def _questions(body: AssignmentFields) -> list[Question]:
         )
         for position, question in enumerate(body.questions, start=1)
     ]
+
+
+def _previous_assignment(
+    db: Session,
+    course_id: uuid.UUID,
+    previous_id: uuid.UUID | None,
+    this_id: uuid.UUID | None = None,
+) -> uuid.UUID | None:
+    """Check that the assignment built on is another one in the same course."""
+    if previous_id is None:
+        return None
+    previous = db.scalar(
+        select(Assignment.id).where(Assignment.id == previous_id, Assignment.course_id == course_id)
+    )
+    if previous is None or previous_id == this_id:
+        raise HTTPException(status_code=422, detail=NOT_A_PREVIOUS_ASSIGNMENT)
+    return previous_id
 
 
 def _answer_options(question: QuestionCreate) -> dict[str, object] | None:

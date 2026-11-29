@@ -130,6 +130,17 @@ def starter_project(question: Question) -> dict[str, str]:
     return {str(f["path"]): str(f.get("content", "")) for f in question.starter_files or []}
 
 
+def with_starter_files(question: Question, content: str) -> str:
+    """A project answer with the question's starter files put back: read-only ones as
+    provided, others only where the answer doesn't have them."""
+    files = parse_project(content)
+    for starter in question.starter_files or []:
+        path = str(starter["path"])
+        if starter.get("read_only") or path not in files:
+            files[path] = str(starter.get("content", ""))
+    return json.dumps(dict(sorted(files.items())))
+
+
 def check_answer(question: Question, content: str, submission_id: uuid.UUID) -> None:
     """Refuse a saved answer whose shape is wrong for its question. Drafts may be incomplete."""
     if question.answer_type == AnswerType.CODE_PROJECT:
