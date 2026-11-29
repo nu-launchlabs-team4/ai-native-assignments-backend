@@ -2,7 +2,8 @@
 
 Every answer is stored as one string per question. Most types are plain text. A link
 answer is a JSON object of label to URL: {"Deployed app": "https://…"}. A file answer is a
-JSON list of the files the student uploaded: [{"path": …, "name": …, "caption": …}].
+JSON list of the files the student uploaded: [{"path": …, "name": …, "caption": …}]. A graph
+answer is a directed graph: {"nodes": [{"id", "label"}], "edges": [{"from", "to", "label"}]}.
 """
 
 import json
@@ -16,6 +17,10 @@ from app.core.constants import (
     MAX_FILE_CAPTION_CHARS,
     MAX_FILE_NAME_CHARS,
     MAX_FILES_PER_ANSWER,
+    MAX_GRAPH_EDGE_LABEL_CHARS,
+    MAX_GRAPH_EDGES,
+    MAX_GRAPH_NODE_LABEL_CHARS,
+    MAX_GRAPH_NODES,
     MAX_URL_CHARS,
     AnswerType,
 )
@@ -28,6 +33,13 @@ BAD_URL = "Each link must be a full https:// address, such as https://my-app.ver
 NOT_FILES = "A file answer must be a list of uploaded files, each with a path, name and caption"
 TOO_MANY_FILES = f"Attach at most {MAX_FILES_PER_ANSWER} files to one question"
 NOT_YOUR_FILE = "A file answer lists a file that wasn't uploaded to this question"
+NOT_A_GRAPH = "A graph answer must have a list of nodes and a list of arrows"
+BAD_NODE = f"Each node needs a name of 1 to {MAX_GRAPH_NODE_LABEL_CHARS} characters"
+DUPLICATE_NODE = "Each node needs a different name"
+TOO_BIG_GRAPH = f"A graph can have at most {MAX_GRAPH_NODES} nodes and {MAX_GRAPH_EDGES} arrows"
+BAD_EDGE = "Each arrow must join two different nodes of the graph"
+DUPLICATE_EDGE = "The graph has the same arrow twice"
+BAD_EDGE_LABEL = f"An arrow's label can be at most {MAX_GRAPH_EDGE_LABEL_CHARS} characters"
 
 
 def parse_links(content: str) -> dict[str, str]:
@@ -69,8 +81,31 @@ def parse_files(content: str) -> list[dict[str, str]]:
     ]
 
 
+def parse_graph(content: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """A graph answer's nodes and arrows. An empty or unreadable answer has none."""
+    try:
+        data = json.loads(content) if content.strip() else {}
+    except json.JSONDecodeError:
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+    nodes = data.get("nodes") if isinstance(data.get("nodes"), list) else []
+    edges = data.get("edges") if isinstance(data.get("edges"), list) else []
+    return (
+        [{k: str(n.get(k, "")) for k in ("id", "label")} for n in nodes if isinstance(n, dict)],
+        [
+            {k: str(e.get(k, "")) for k in ("from", "to", "label")}
+            for e in edges
+            if isinstance(e, dict)
+        ],
+    )
+
+
 def check_answer(question: Question, content: str, submission_id: uuid.UUID) -> None:
     """Refuse a saved answer whose shape is wrong for its question. Drafts may be incomplete."""
+    if question.answer_type == AnswerType.GRAPH:
+        _check_graph(content)
+        return
     if question.answer_type == AnswerType.FILE:
         _check_files(question, content, submission_id)
         return
@@ -118,8 +153,63 @@ def _check_files(question: Question, content: str, submission_id: uuid.UUID) -> 
             raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_FILES)
 
 
+def _check_graph(content: str) -> None:
+    if not content.strip():
+        return
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_GRAPH) from exc
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"nodes", "edges"}
+        or not isinstance(data["nodes"], list)
+        or not isinstance(data["edges"], list)
+    ):
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_GRAPH)
+    nodes, edges = data["nodes"], data["edges"]
+    if len(nodes) > MAX_GRAPH_NODES or len(edges) > MAX_GRAPH_EDGES:
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=TOO_BIG_GRAPH)
+
+    ids: set[str] = set()
+    labels: set[str] = set()
+    for node in nodes:
+        if not _has_string_keys(node, {"id", "label"}) or not node["id"]:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_GRAPH)
+        label = node["label"].strip()
+        if not label or len(label) > MAX_GRAPH_NODE_LABEL_CHARS:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=BAD_NODE)
+        if node["id"] in ids or label.casefold() in labels:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=DUPLICATE_NODE)
+        ids.add(node["id"])
+        labels.add(label.casefold())
+
+    pairs: set[tuple[str, str]] = set()
+    for edge in edges:
+        if not _has_string_keys(edge, {"from", "to", "label"}):
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=NOT_A_GRAPH)
+        if edge["from"] not in ids or edge["to"] not in ids or edge["from"] == edge["to"]:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=BAD_EDGE)
+        if (edge["from"], edge["to"]) in pairs:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=DUPLICATE_EDGE)
+        if len(edge["label"]) > MAX_GRAPH_EDGE_LABEL_CHARS:
+            raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=BAD_EDGE_LABEL)
+        pairs.add((edge["from"], edge["to"]))
+
+
+def _has_string_keys(item: object, keys: set[str]) -> bool:
+    return (
+        isinstance(item, dict)
+        and set(item) == keys
+        and all(isinstance(v, str) for v in item.values())
+    )
+
+
 def is_answered(question: Question, content: str) -> bool:
-    """Whether the question counts as answered: text written, every link given, or a file."""
+    """Whether the question counts as answered: text written, every link given, a file, or a
+    graph with a node."""
+    if question.answer_type == AnswerType.GRAPH:
+        return len(parse_graph(content)[0]) > 0
     if question.answer_type == AnswerType.FILE:
         return len(parse_files(content)) > 0
     if question.answer_type == AnswerType.LINK:
@@ -130,7 +220,10 @@ def is_answered(question: Question, content: str) -> bool:
 
 def describe(question: Question, content: str) -> str:
     """The answer as the AI tutor reads it. Links are text only: nothing ever opens them.
-    Files are their names and the student's captions."""
+    Files are their names and the student's captions. A graph is its nodes and arrows, with
+    no analysis: spotting a cycle is the student's job."""
+    if question.answer_type == AnswerType.GRAPH:
+        return _describe_graph(content)
     if question.answer_type == AnswerType.FILE:
         files = parse_files(content)
         if not files:
@@ -148,3 +241,16 @@ def describe(question: Question, content: str) -> str:
         ]
         return "\n".join(lines)
     return content
+
+
+def _describe_graph(content: str) -> str:
+    nodes, edges = parse_graph(content)
+    if not nodes:
+        return "(no graph drawn yet)"
+    names = {node["id"]: node["label"] for node in nodes}
+    arrows = [
+        f"{names.get(e['from'], '?')} → {names.get(e['to'], '?')}"
+        + (f" ({e['label']})" if e["label"] else "")
+        for e in edges
+    ]
+    return f"Graph nodes: {', '.join(names.values())}\nArrows: {', '.join(arrows) or 'none'}"

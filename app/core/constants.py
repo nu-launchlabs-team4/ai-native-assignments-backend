@@ -44,6 +44,8 @@ class AnswerType(StrEnum):
     LINK = "link"
     # Files the student attaches: a photo of a diagram, a PDF of their working, a screenshot.
     FILE = "file"
+    # A directed graph drawn in the browser: a precedence graph or a waits-for graph.
+    GRAPH = "graph"
 
 
 class SubmissionStatus(StrEnum):
@@ -88,6 +90,12 @@ MAX_FILE_CAPTION_CHARS = 300
 MAX_FILE_NAME_CHARS = 200
 # How long a signed link to a student's file works.
 FILE_LINK_SECONDS = 10 * 60
+
+# Graph questions (AnswerType.GRAPH): a directed graph of named nodes and arrows.
+MAX_GRAPH_NODES = 26
+MAX_GRAPH_EDGES = 100
+MAX_GRAPH_NODE_LABEL_CHARS = 20
+MAX_GRAPH_EDGE_LABEL_CHARS = 40
 
 # Work sessions: the most events one request may send, and how long a session can sit
 # idle before the next activity starts a new one.
