@@ -21,7 +21,7 @@ import logging
 import os
 import sys
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -30,10 +30,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assignments.models import Assignment, Course, Enrollment, Question
-from app.assignments.service import unused_join_code
+from app.assignments.service import build_question, unused_join_code
 from app.core.config import get_settings
 from app.core.constants import AIPolicy, AnswerType, FinalCheck, HelpLevel, Role
 from app.core.database import SessionLocal
+from app.demo_assignments import DEMO_COURSES, DemoCourse
 from app.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,8 @@ class SeedResult:
     course_id: uuid.UUID
     join_code: str
     assignment_id: uuid.UUID
+    # The real-assignment demo courses (app/demo_assignments.py): title to join code.
+    demo_join_codes: dict[str, str] = field(default_factory=dict)
 
 
 class SupabaseAuthAdmin:
@@ -196,8 +199,61 @@ def seed(db: Session, auth: AuthAdmin, password: str) -> SeedResult:
         # Existing questions are left alone, so students' saved answers stay valid.
         assignment.published_at = datetime.now(UTC)
 
+    demo_join_codes = {
+        demo.title: _seed_demo_course(db, professor_id, student_ids, demo) for demo in DEMO_COURSES
+    }
+
     db.commit()
-    return SeedResult(professor_id, student_ids, course.id, course.join_code, assignment.id)
+    return SeedResult(
+        professor_id, student_ids, course.id, course.join_code, assignment.id, demo_join_codes
+    )
+
+
+def _seed_demo_course(
+    db: Session, professor_id: uuid.UUID, student_ids: tuple[uuid.UUID, ...], demo: DemoCourse
+) -> str:
+    """A course of real assignments, published, with the demo students enrolled.
+
+    Returns its join code. Existing assignments are left as they are, like the first one.
+    """
+    course = db.scalar(
+        select(Course).where(Course.professor_id == professor_id, Course.title == demo.title)
+    )
+    if course is None:
+        course = Course(title=demo.title, professor_id=professor_id, join_code=unused_join_code(db))
+        db.add(course)
+        db.flush()
+    _enroll(db, course, student_ids)
+
+    by_title: dict[str, Assignment] = {}
+    for item in demo.assignments:
+        fields = item.fields
+        assignment = db.scalar(
+            select(Assignment).where(
+                Assignment.course_id == course.id, Assignment.title == fields.title
+            )
+        )
+        if assignment is None:
+            assignment = Assignment(
+                course_id=course.id,
+                title=fields.title,
+                instructions=fields.instructions,
+                ai_policy=fields.ai_policy,
+                help_level=fields.help_level,
+                final_check=fields.final_check,
+                rubric_points_visible=fields.rubric_points_visible,
+                published_at=datetime.now(UTC),
+                questions=[
+                    build_question(position, question)
+                    for position, question in enumerate(fields.questions, start=1)
+                ],
+            )
+            db.add(assignment)
+            db.flush()
+        if item.builds_on is not None and assignment.previous_assignment_id is None:
+            assignment.previous_assignment_id = by_title[item.builds_on].id
+        by_title[fields.title] = assignment
+    return course.join_code
 
 
 def _enroll(db: Session, course: Course, student_ids: tuple[uuid.UUID, ...]) -> None:
@@ -263,6 +319,8 @@ def main() -> None:
         logger.info("Student:   %s", student.email)
     logger.info("Course:    %s (%s)", COURSE_TITLE, result.course_id)
     logger.info("Join code: %s (the demo students are already enrolled)", result.join_code)
+    for title, code in result.demo_join_codes.items():
+        logger.info("Demo course: %s, join code %s", title, code)
     logger.info("Assignment: %s (%s)", ASSIGNMENT_TITLE, result.assignment_id)
 
 

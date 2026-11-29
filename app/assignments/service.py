@@ -179,21 +179,24 @@ def publish_assignment(
 
 def _questions(body: AssignmentFields) -> list[Question]:
     return [
-        Question(
-            position=position,
-            prompt=question.prompt,
-            answer_type=question.answer_type,
-            language=question.language,
-            starter_code=question.starter_code,
-            answer_options=_answer_options(question),
-            rubric=(
-                [criterion.model_dump() for criterion in question.rubric]
-                if question.rubric
-                else None
-            ),
-        )
+        build_question(position, question)
         for position, question in enumerate(body.questions, start=1)
     ]
+
+
+def build_question(position: int, question: QuestionCreate) -> Question:
+    """A question as the professor wrote it. Also used by the demo seed script."""
+    return Question(
+        position=position,
+        prompt=question.prompt,
+        answer_type=question.answer_type,
+        language=question.language,
+        starter_code=question.starter_code,
+        answer_options=_answer_options(question),
+        rubric=[criterion.model_dump() for criterion in question.rubric]
+        if question.rubric
+        else None,
+    )
 
 
 def _previous_assignment(
