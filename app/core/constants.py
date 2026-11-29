@@ -34,6 +34,25 @@ class ReviewPriority(StrEnum):
     NEEDS_CONVERSATION = "needs_conversation"
 
 
+class SuggestionJudgment(StrEnum):
+    """What the student did with one of the AI tutor's suggestions, in the reasoning summary."""
+
+    ACCEPTED = "accepted"
+    CHANGED = "changed"
+    REJECTED = "rejected"
+
+
+class TrailEntryKind(StrEnum):
+    """One kind of entry in a submission's trail, as the professor reads it."""
+
+    ATTEMPT = "attempt"
+    CHAT = "chat"
+    EVALUATION = "evaluation"
+    REVISION = "revision"
+    INTERVIEW = "interview"
+    DECLARATION = "declaration"
+
+
 class AnswerType(StrEnum):
     """How a question is answered. The frontend mirrors this in lib/constants.ts."""
 
