@@ -1,5 +1,7 @@
-"""Business logic for AI chat. Routes call these functions and stay thin."""
+"""Business logic for the AI tutor and the follow-up interview. Routes stay thin."""
 
+import logging
+import re
 import uuid
 from pathlib import Path
 
@@ -9,23 +11,42 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai.llm import AIUnavailableError, LanguageModel, Turn, get_llm
 from app.ai.models import ChatMessage
-from app.ai.schemas import ChatHistoryOut, ChatMessageOut
+from app.ai.schemas import ChatHistoryOut, ChatMessageOut, InterviewQuestionsOut
 from app.assignments.models import Assignment
 from app.core.constants import AIPolicy, Step, SubmissionStatus
 from app.core.security import CurrentUser
 from app.submissions import answers as answer_rules
 from app.submissions.models import Submission
+from app.submissions.schemas import MAX_INTERVIEW_QUESTION_CHARS
 from app.test_runs import service as test_runs
 from app.test_runs.models import TestRun
+
+logger = logging.getLogger(__name__)
 
 MAX_REPLY_TOKENS = 700
 PROMPT_DIR = Path(__file__).parent / "prompts"
 CHAT_NOT_AVAILABLE = "AI chat is not available for this submission"
+SUBMISSION_NOT_FOUND = "Submission not found"
+INTERVIEW_NOT_YET = "The follow-up questions come in step 5"
+
+INTERVIEW_QUESTION_COUNT = 3
+MAX_INTERVIEW_TOKENS = 600
+# How much of the tutor conversation the interview writer reads: the latest messages, each cut.
+MAX_CHAT_MESSAGES_FOR_INTERVIEW = 20
+MAX_CHAT_CHARS_FOR_INTERVIEW = 600
+# Used when the model gives fewer than three usable questions. Still about the student's own
+# work, so step 5 never blocks on a bad reply.
+FALLBACK_QUESTIONS = (
+    "Pick one decision in your final answer and explain why you made it that way and not another.",
+    "What changed between your attempt and your revision, and what made you change it?",
+    "Which suggestion from the AI tutor did you follow or decide against, and why?",
+)
+LIST_MARKER = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*")
 
 
-def _load_prompt(help_level: str) -> str:
-    """Load the tutor instructions for the assignment's help level."""
-    prompt_path = PROMPT_DIR / f"{help_level}.txt"
+def _load_prompt(name: str) -> str:
+    """Load a system prompt: a help level's tutor instructions, or the interview writer's."""
+    prompt_path = PROMPT_DIR / f"{name}.txt"
     try:
         return prompt_path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -153,23 +174,7 @@ def send_message(
     message: str,
 ) -> ChatMessage:
     """Validate access, ask the tutor, and persist both sides of the exchange."""
-    submission = db.scalar(
-        select(Submission)
-        .where(
-            Submission.id == submission_id,
-            Submission.student_id == uuid.UUID(student.id),
-        )
-        .options(
-            selectinload(Submission.assignment).selectinload(Assignment.questions),
-            selectinload(Submission.entries),
-        )
-    )
-
-    if submission is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Submission not found",
-        )
+    submission = _load_owned(db, student, submission_id)
 
     if (
         submission.attempt_submitted_at is None
@@ -243,3 +248,94 @@ def send_message(
     db.refresh(assistant_message)
 
     return assistant_message
+
+
+def get_interview_questions(
+    db: Session, student: CurrentUser, submission_id: uuid.UUID
+) -> InterviewQuestionsOut:
+    """Step 5's three follow-up questions, written once from this student's own work.
+
+    They're saved on the submission, so a reload shows the same questions.
+    """
+    submission = _load_owned(db, student, submission_id)
+    if submission.interview_questions:
+        return InterviewQuestionsOut(questions=submission.interview_questions)
+    if submission.status == SubmissionStatus.SUBMITTED or submission.current_step != Step.EXPLAIN:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=INTERVIEW_NOT_YET)
+
+    try:
+        reply = get_llm().reply(
+            system=f"{_load_prompt('interview')}\n\n{_interview_context(db, submission)}",
+            turns=[Turn(role="user", content="Write the three follow-up questions.")],
+            max_tokens=MAX_INTERVIEW_TOKENS,
+        )
+    except AIUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
+    questions = parse_interview_questions(reply)
+    submission.interview_questions = questions
+    db.commit()
+    logger.info("Interview questions written submission_id=%s", submission.id)
+    return InterviewQuestionsOut(questions=questions)
+
+
+def parse_interview_questions(reply: str) -> list[str]:
+    """Three questions from the model's reply, one per line, topped up with fallbacks."""
+    lines = [LIST_MARKER.sub("", line).strip().strip('"') for line in reply.splitlines()]
+    # Headings such as "Here are the questions:" aren't questions.
+    lines = [line for line in lines if len(line) >= 10 and not line.endswith(":")]
+    # Prefer real questions when there are any; some good ones start "Explain…" instead.
+    if any(line.endswith("?") for line in lines):
+        lines = [line for line in lines if line.endswith("?")]
+    questions: list[str] = []
+    for line in lines:
+        if line not in questions:
+            questions.append(line[:MAX_INTERVIEW_QUESTION_CHARS])
+    for fallback in FALLBACK_QUESTIONS:
+        if len(questions) >= INTERVIEW_QUESTION_COUNT:
+            break
+        questions.append(fallback)
+    return questions[:INTERVIEW_QUESTION_COUNT]
+
+
+def _interview_context(db: Session, submission: Submission) -> str:
+    """The student's whole trail: their answers and test runs, their judgement of the
+    tutor's feedback, and their conversation with the tutor."""
+    sections = [_student_context(submission, test_runs.latest_runs(db, submission.id))]
+    if submission.evaluation_verdict is not None:
+        verdict = submission.evaluation_verdict.value.replace("_", " ")
+        sections.append(
+            f"The student judged the tutor's feedback {verdict}, backed by this test case: "
+            f"{submission.evaluation_test_case or '(none)'}"
+        )
+    messages = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.submission_id == submission.id)
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id)
+        .limit(MAX_CHAT_MESSAGES_FOR_INTERVIEW)
+    ).all()
+    if messages:
+        lines = [
+            f"{'Student' if m.role == 'student' else 'Tutor'}: "
+            f"{m.content[:MAX_CHAT_CHARS_FOR_INTERVIEW]}"
+            for m in reversed(messages)
+        ]
+        sections.append("Their conversation with the AI tutor:\n" + "\n".join(lines))
+    return "\n\n".join(sections)
+
+
+def _load_owned(db: Session, student: CurrentUser, submission_id: uuid.UUID) -> Submission:
+    """The student's own submission with its assignment, questions and answers."""
+    submission = db.scalar(
+        select(Submission)
+        .where(Submission.id == submission_id, Submission.student_id == uuid.UUID(student.id))
+        .options(
+            selectinload(Submission.assignment).selectinload(Assignment.questions),
+            selectinload(Submission.entries),
+        )
+    )
+    if submission is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SUBMISSION_NOT_FOUND)
+    return submission
