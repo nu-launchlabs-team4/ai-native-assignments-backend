@@ -61,7 +61,9 @@ class Submission(Base):
     )
     evaluation_test_case: Mapped[str | None] = mapped_column(Text)
 
-    # Explain step: a list of {"question": ..., "answer": ...}.
+    # Explain step: the three follow-up questions, generated once from the student's own work
+    # (app/ai/service.py), then the answers as a list of {"question": ..., "answer": ...}.
+    interview_questions: Mapped[list[str] | None] = mapped_column(JSON)
     interview_answers: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     ai_declaration: Mapped[str | None] = mapped_column(Text)
 
