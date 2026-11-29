@@ -40,6 +40,8 @@ class AnswerType(StrEnum):
     CODE = "code"
     TEXT = "text"
     MATH = "math"
+    # One or more labelled links, such as a deployed app and its source repository.
+    LINK = "link"
 
 
 class SubmissionStatus(StrEnum):
@@ -71,6 +73,11 @@ class Role(StrEnum):
 
 
 MAX_PDF_MB = 10
+
+# Link questions (AnswerType.LINK): how many links one question can ask for, and their limits.
+MAX_LINKS_PER_QUESTION = 5
+MAX_LINK_LABEL_CHARS = 60
+MAX_URL_CHARS = 2000
 
 # Work sessions: the most events one request may send, and how long a session can sit
 # idle before the next activity starts a new one.

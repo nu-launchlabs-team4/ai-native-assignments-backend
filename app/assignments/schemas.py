@@ -2,11 +2,18 @@
 
 import uuid
 from datetime import datetime
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.core.constants import AIPolicy, AnswerType, FinalCheck, HelpLevel
+from app.core.constants import (
+    MAX_LINK_LABEL_CHARS,
+    MAX_LINKS_PER_QUESTION,
+    AIPolicy,
+    AnswerType,
+    FinalCheck,
+    HelpLevel,
+)
 
 MAX_QUESTIONS = 100
 # Caps for text the PDF parser fills in automatically, so one huge PDF can't bloat a row.
@@ -44,11 +51,19 @@ class EnrollmentOut(BaseModel):
     joined_at: datetime
 
 
+# A link's label, trimmed: "Deployed app".
+LinkLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_LINK_LABEL_CHARS)
+]
+
+
 class QuestionCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
     answer_type: AnswerType
     language: str | None = Field(default=None, min_length=1, max_length=32)
     starter_code: str | None = Field(default=None, max_length=MAX_STARTER_CODE_CHARS)
+    # Link questions only: what each link is, such as "Deployed app" and "Source repository".
+    link_labels: list[LinkLabel] | None = Field(default=None, max_length=MAX_LINKS_PER_QUESTION)
 
     @model_validator(mode="after")
     def check_language(self) -> Self:
@@ -56,6 +71,18 @@ class QuestionCreate(BaseModel):
             raise ValueError("Code questions need a language, such as python")
         if self.answer_type != AnswerType.CODE and self.language is not None:
             raise ValueError("Only code questions have a language")
+        return self
+
+    @model_validator(mode="after")
+    def check_link_labels(self) -> Self:
+        if self.answer_type != AnswerType.LINK:
+            if self.link_labels is not None:
+                raise ValueError("Only link questions have link labels")
+            return self
+        if not self.link_labels:
+            raise ValueError("Link questions need at least one link label, such as Deployed app")
+        if len({label.casefold() for label in self.link_labels}) != len(self.link_labels):
+            raise ValueError("Each link label must be different")
         return self
 
 
@@ -68,6 +95,7 @@ class QuestionOut(BaseModel):
     answer_type: AnswerType
     language: str | None
     starter_code: str | None
+    link_labels: list[str] | None
 
 
 class AssignmentFields(BaseModel):

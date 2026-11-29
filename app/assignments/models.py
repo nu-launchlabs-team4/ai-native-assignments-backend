@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.assignments.join_codes import JOIN_CODE_LENGTH
@@ -106,5 +106,14 @@ class Question(Base):
     # Only code questions have a language (a Monaco language id such as "python").
     language: Mapped[str | None] = mapped_column(String(32))
     starter_code: Mapped[str | None] = mapped_column(Text)
+    # Settings that depend on the answer type, such as the labels a link question asks for:
+    # {"link_labels": ["Deployed app", "Source repository"]}. Null for the other types.
+    answer_options: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
     assignment: Mapped[Assignment] = relationship(back_populates="questions")
+
+    @property
+    def link_labels(self) -> list[str] | None:
+        """The links a link question asks for, in order. None for other answer types."""
+        labels = (self.answer_options or {}).get("link_labels")
+        return [str(label) for label in labels] if isinstance(labels, list) else None

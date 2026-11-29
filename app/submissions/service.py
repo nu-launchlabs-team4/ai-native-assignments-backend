@@ -19,6 +19,7 @@ from app.assignments.models import Assignment, Course, Enrollment
 from app.core.constants import Step, SubmissionStatus
 from app.core.security import CurrentUser
 from app.sessions import service as sessions_service
+from app.submissions import answers as answer_rules
 from app.submissions.models import StepEntry, Submission
 from app.submissions.schemas import (
     AnswerMap,
@@ -97,6 +98,7 @@ def save_answers(
     submission = _get_owned(db, student, submission_id)
     _require_step(submission, step)
     _check_question_ids(submission, answers.keys())
+    _check_answer_shapes(submission, answers)
     _upsert_answers(submission, step, answers)
     # Every save leaves a snapshot in the work session, so the professor can see how the
     # answers developed. Recorded here, not by the browser, so it can't be faked.
@@ -245,10 +247,16 @@ def _check_question_ids(submission: Submission, question_ids: Iterable[uuid.UUID
         raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=UNKNOWN_QUESTION)
 
 
+def _check_answer_shapes(submission: Submission, answers: AnswerMap) -> None:
+    questions = {question.id: question for question in submission.assignment.questions}
+    for question_id, content in answers.items():
+        answer_rules.check_answer(questions[question_id], content)
+
+
 def _require_every_question_answered(submission: Submission, step: Step) -> None:
     answers = submission.answers_for(step)
     for question in submission.assignment.questions:
-        if not answers.get(question.id, "").strip():
+        if not answer_rules.is_answered(question, answers.get(question.id, "")):
             raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=UNANSWERED)
 
 
