@@ -8,6 +8,7 @@ import app.ai.models  # noqa: F401
 import app.assignments.models  # noqa: F401
 import app.sessions.models  # noqa: F401
 import app.submissions.models  # noqa: F401
+import app.test_runs.models  # noqa: F401
 import app.users.models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base

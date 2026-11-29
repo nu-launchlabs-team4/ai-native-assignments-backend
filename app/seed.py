@@ -242,6 +242,7 @@ def _seed_demo_course(
                 help_level=fields.help_level,
                 final_check=fields.final_check,
                 rubric_points_visible=fields.rubric_points_visible,
+                test_runs_enabled=fields.test_runs_enabled,
                 published_at=datetime.now(UTC),
                 questions=[
                     build_question(position, question)

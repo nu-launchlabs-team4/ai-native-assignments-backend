@@ -163,6 +163,8 @@ class AssignmentFields(BaseModel):
     final_check: FinalCheck = FinalCheck.AI_INTERVIEW
     # Whether students see each rubric criterion's points, or only the criteria.
     rubric_points_visible: bool = False
+    # Whether students can run their Java and Python code projects' tests.
+    test_runs_enabled: bool = False
     # An earlier assignment in the same course that this one builds on.
     previous_assignment_id: uuid.UUID | None = None
     # Questions are saved in the order given here.
@@ -189,6 +191,7 @@ class AssignmentOut(BaseModel):
     help_level: HelpLevel
     final_check: FinalCheck
     rubric_points_visible: bool
+    test_runs_enabled: bool
     previous_assignment_id: uuid.UUID | None
     published_at: datetime | None
     created_at: datetime

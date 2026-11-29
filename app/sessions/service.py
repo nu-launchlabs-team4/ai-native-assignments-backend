@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -82,9 +83,43 @@ def record_snapshot(
     """Keep a copy of the answers just saved, in the open work session.
 
     Called by the submissions service on every answer save, so snapshots can't be faked
-    from the browser. With no open session (or one idle too long) it starts one. The
-    caller commits.
+    from the browser. The caller commits.
     """
+    _record_backend_event(
+        db,
+        submission,
+        ActivityEventType.SNAPSHOT,
+        step,
+        None,
+        {"answers": {str(question_id): text for question_id, text in answers.items()}},
+    )
+
+
+def record_test_run(
+    db: Session,
+    submission: Submission,
+    step: Step,
+    question_id: uuid.UUID,
+    detail: dict[str, Any],
+) -> None:
+    """Note a run of the student's tests in the trail: when, and how many passed.
+
+    Called by the test runs service, so runs can't be faked from the browser. Context for
+    the professor, never a score. The caller commits.
+    """
+    _record_backend_event(db, submission, ActivityEventType.TEST_RUN, step, question_id, detail)
+
+
+def _record_backend_event(
+    db: Session,
+    submission: Submission,
+    event_type: ActivityEventType,
+    step: Step,
+    question_id: uuid.UUID | None,
+    detail: dict[str, Any],
+) -> None:
+    """Add an event the server records, starting a session if none is open (or the open
+    one sat idle too long)."""
     now = _now()
     session = next(iter(_open_sessions(db, submission.id)), None)
     if session is not None and now - _last_activity(session) > IDLE_GAP:
@@ -95,10 +130,7 @@ def record_snapshot(
         db.add(session)
     session.events.append(
         ActivityEvent(
-            type=ActivityEventType.SNAPSHOT,
-            step=step,
-            occurred_at=now,
-            detail={"answers": {str(question_id): text for question_id, text in answers.items()}},
+            type=event_type, step=step, question_id=question_id, occurred_at=now, detail=detail
         )
     )
 

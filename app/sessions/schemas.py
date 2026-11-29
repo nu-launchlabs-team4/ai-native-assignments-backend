@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.constants import MAX_EVENTS_PER_BATCH, ActivityEventType, Step
 
-# The events the browser may send. Snapshots are recorded by the backend itself.
+# The events the browser may send. Snapshots and test runs are recorded by the backend itself.
 BrowserEventType = Literal[
     ActivityEventType.PASTE, ActivityEventType.TAB_LEAVE, ActivityEventType.TAB_RETURN
 ]

@@ -11,3 +11,5 @@ pytest
 httpx
 ruff
 anthropic>=0.40.0,<1.0.0
+# Runs students' tests in a hosted sandbox (app/test_runs/runner.py)
+e2b>=2.66.0,<3.0.0
