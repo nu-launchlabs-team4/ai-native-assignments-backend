@@ -13,9 +13,11 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import summary as summaries
+from app.ai.llm import AIUnavailableError
 from app.ai.models import ChatMessage
 from app.assignments.models import Assignment, Course, Question
-from app.core.constants import Step, TrailEntryKind
+from app.core.constants import Step, SubmissionStatus, TrailEntryKind
 from app.core.security import CurrentUser
 from app.review.schemas import (
     AssignmentSubmissionsOut,
@@ -40,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 ASSIGNMENT_NOT_FOUND = "Assignment not found"
 SUBMISSION_NOT_FOUND = "Submission not found"
+NOT_SUBMITTED = "The summary is written after the student submits"
 UNKNOWN_STUDENT = "Student"
 # When entries share a moment (the interview and the declaration are saved together), they
 # keep the order of the five steps.
@@ -103,6 +106,23 @@ def get_review(
         submitted_at=submission.submitted_at,
         summary=_summary(submission),
     )
+
+
+def write_summary(
+    db: Session, professor: CurrentUser, submission_id: uuid.UUID
+) -> SubmissionReviewOut:
+    """Write the submission's reasoning summary again, such as when the model was down."""
+    submission, _ = _get_for_professor(db, professor, submission_id)
+    if submission.status != SubmissionStatus.SUBMITTED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_SUBMITTED)
+    try:
+        summaries.write_summary(db, submission)
+    except AIUnavailableError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    return get_review(db, professor, submission_id)
 
 
 def get_trail(db: Session, professor: CurrentUser, submission_id: uuid.UUID) -> SubmissionTrailOut:

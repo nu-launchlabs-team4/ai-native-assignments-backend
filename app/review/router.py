@@ -1,11 +1,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.core.constants import Role
+from app.core.constants import RATE_LIMIT_AI, Role
 from app.core.database import get_db
+from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, require_role
 from app.review import service
 from app.review.schemas import AssignmentSubmissionsOut, SubmissionReviewOut, SubmissionTrailOut
@@ -31,6 +32,15 @@ def get_review(
 ) -> SubmissionReviewOut:
     """One submission for its professor, with the reasoning summary once it's written."""
     return service.get_review(db, professor, submission_id)
+
+
+@submissions_router.post("/{submission_id}/summary", response_model=SubmissionReviewOut)
+@limiter.limit(RATE_LIMIT_AI)
+def write_summary(
+    request: Request, submission_id: uuid.UUID, db: DbSession, professor: Professor
+) -> SubmissionReviewOut:
+    """Write the reasoning summary again, such as when the model was down at submission."""
+    return service.write_summary(db, professor, submission_id)
 
 
 @submissions_router.get("/{submission_id}/trail", response_model=SubmissionTrailOut)

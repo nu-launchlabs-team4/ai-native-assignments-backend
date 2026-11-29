@@ -1,9 +1,20 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
+from app.ai.summary import write_summary_later
 from app.core.constants import RATE_LIMIT_FILE_UPLOAD, Role, Step
 from app.core.database import get_db
 from app.core.rate_limit import limiter
@@ -84,9 +95,17 @@ def finish_revision(submission_id: uuid.UUID, db: DbSession, student: Student) -
 
 @router.post("/{submission_id}/explanation", response_model=SubmissionOut)
 def save_explanation(
-    submission_id: uuid.UUID, body: ExplanationSave, db: DbSession, student: Student
+    submission_id: uuid.UUID,
+    body: ExplanationSave,
+    background: BackgroundTasks,
+    db: DbSession,
+    student: Student,
 ) -> SubmissionOut:
-    return service.save_explanation(db, student, submission_id, body)
+    """Answer the follow-up questions and declare AI use, which submits the work. The
+    reasoning summary for the professor is written afterwards, so submitting stays quick."""
+    submission = service.save_explanation(db, student, submission_id, body)
+    background.add_task(write_summary_later, submission.id)
+    return submission
 
 
 @router.post(

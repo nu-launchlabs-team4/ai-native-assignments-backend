@@ -1,6 +1,7 @@
 import os
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,6 +20,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.ai import summary  # noqa: E402
 from app.assignments.models import Enrollment  # noqa: E402
 from app.core.constants import Role  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
@@ -64,8 +66,10 @@ def db_session() -> Iterator[Session]:
 
 
 @pytest.fixture
-def api(db_session: Session) -> Iterator[TestClient]:
+def api(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db_session
+    # Background jobs (the reasoning summary after submitting) use the same test database.
+    monkeypatch.setattr(summary, "open_session", lambda: nullcontext(db_session))
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

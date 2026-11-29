@@ -44,7 +44,7 @@ FALLBACK_QUESTIONS = (
 LIST_MARKER = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*")
 
 
-def _load_prompt(name: str) -> str:
+def load_prompt(name: str) -> str:
     """Load a system prompt: a help level's tutor instructions, or the interview writer's."""
     prompt_path = PROMPT_DIR / f"{name}.txt"
     try:
@@ -195,7 +195,7 @@ def send_message(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
 
-    prompt = _load_prompt(submission.assignment.help_level.value)
+    prompt = load_prompt(submission.assignment.help_level.value)
     context = _student_context(submission, test_runs.latest_runs(db, submission.id))
 
     previous_messages = db.scalars(
@@ -265,7 +265,7 @@ def get_interview_questions(
 
     try:
         reply = get_llm().reply(
-            system=f"{_load_prompt('interview')}\n\n{_interview_context(db, submission)}",
+            system=f"{load_prompt('interview')}\n\n{trail_context(db, submission)}",
             turns=[Turn(role="user", content="Write the three follow-up questions.")],
             max_tokens=MAX_INTERVIEW_TOKENS,
         )
@@ -300,9 +300,9 @@ def parse_interview_questions(reply: str) -> list[str]:
     return questions[:INTERVIEW_QUESTION_COUNT]
 
 
-def _interview_context(db: Session, submission: Submission) -> str:
-    """The student's whole trail: their answers and test runs, their judgement of the
-    tutor's feedback, and their conversation with the tutor."""
+def trail_context(db: Session, submission: Submission) -> str:
+    """The student's whole trail for the interview and the summary: their answers and test
+    runs, their judgement of the tutor's feedback, and their conversation with the tutor."""
     sections = [_student_context(submission, test_runs.latest_runs(db, submission.id))]
     if submission.evaluation_verdict is not None:
         verdict = submission.evaluation_verdict.value.replace("_", " ")
