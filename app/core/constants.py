@@ -91,6 +91,12 @@ MAX_FILE_NAME_CHARS = 200
 # How long a signed link to a student's file works.
 FILE_LINK_SECONDS = 10 * 60
 
+# A question's grading rubric: criteria, each with a title, a description and points.
+MAX_RUBRIC_CRITERIA = 20
+MAX_RUBRIC_TITLE_CHARS = 120
+MAX_RUBRIC_DESCRIPTION_CHARS = 1000
+MAX_RUBRIC_POINTS = 1000
+
 # Graph questions (AnswerType.GRAPH): a directed graph of named nodes and arrows.
 MAX_GRAPH_NODES = 26
 MAX_GRAPH_EDGES = 100

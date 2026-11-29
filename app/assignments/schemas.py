@@ -9,6 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.core.constants import (
     MAX_LINK_LABEL_CHARS,
     MAX_LINKS_PER_QUESTION,
+    MAX_RUBRIC_CRITERIA,
+    MAX_RUBRIC_DESCRIPTION_CHARS,
+    MAX_RUBRIC_POINTS,
+    MAX_RUBRIC_TITLE_CHARS,
     AIPolicy,
     AnswerType,
     FinalCheck,
@@ -57,6 +61,21 @@ LinkLabel = Annotated[
 ]
 
 
+class RubricCriterion(BaseModel):
+    """One thing the professor grades, such as "Precedence graph correct", and its points."""
+
+    title: str = Field(min_length=1, max_length=MAX_RUBRIC_TITLE_CHARS)
+    description: str = Field(default="", max_length=MAX_RUBRIC_DESCRIPTION_CHARS)
+    points: int = Field(ge=0, le=MAX_RUBRIC_POINTS)
+
+
+class RubricCriterionOut(BaseModel):
+    title: str
+    description: str
+    # None when the professor doesn't show points to students.
+    points: int | None
+
+
 class QuestionCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
     answer_type: AnswerType
@@ -64,6 +83,8 @@ class QuestionCreate(BaseModel):
     starter_code: str | None = Field(default=None, max_length=MAX_STARTER_CODE_CHARS)
     # Link questions only: what each link is, such as "Deployed app" and "Source repository".
     link_labels: list[LinkLabel] | None = Field(default=None, max_length=MAX_LINKS_PER_QUESTION)
+    # How the professor grades this question. Optional; the tutor points feedback at it.
+    rubric: list[RubricCriterion] | None = Field(default=None, max_length=MAX_RUBRIC_CRITERIA)
 
     @model_validator(mode="after")
     def check_language(self) -> Self:
@@ -96,6 +117,7 @@ class QuestionOut(BaseModel):
     language: str | None
     starter_code: str | None
     link_labels: list[str] | None
+    rubric: list[RubricCriterionOut] | None
 
 
 class AssignmentFields(BaseModel):
@@ -106,6 +128,8 @@ class AssignmentFields(BaseModel):
     ai_policy: AIPolicy = AIPolicy.PERMITTED
     help_level: HelpLevel = HelpLevel.HINTS
     final_check: FinalCheck = FinalCheck.AI_INTERVIEW
+    # Whether students see each rubric criterion's points, or only the criteria.
+    rubric_points_visible: bool = False
     # Questions are saved in the order given here.
     questions: list[QuestionCreate] = Field(min_length=1, max_length=MAX_QUESTIONS)
 
@@ -129,6 +153,7 @@ class AssignmentOut(BaseModel):
     ai_policy: AIPolicy
     help_level: HelpLevel
     final_check: FinalCheck
+    rubric_points_visible: bool
     published_at: datetime | None
     created_at: datetime
     questions: list[QuestionOut]

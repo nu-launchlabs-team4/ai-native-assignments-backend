@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.assignments.schemas import MAX_QUESTIONS, AssignmentOut
 from app.core.constants import EvaluationVerdict, Step, SubmissionStatus
@@ -74,6 +74,15 @@ class SubmissionOut(BaseModel):
     revision_answers: dict[uuid.UUID, str]
     # The assignment and its questions, so the workspace needs one request.
     assignment: AssignmentOut
+
+    @model_validator(mode="after")
+    def hide_rubric_points(self) -> Self:
+        # Only the student sees a SubmissionOut, so points go unless the professor shows them.
+        if not self.assignment.rubric_points_visible:
+            for question in self.assignment.questions:
+                for criterion in question.rubric or []:
+                    criterion.points = None
+        return self
 
 
 class StudentAssignmentOut(BaseModel):
