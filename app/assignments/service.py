@@ -3,6 +3,7 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from pathlib import PurePath
 from typing import BinaryIO
 
 from fastapi import HTTPException, status
@@ -10,10 +11,15 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.assignments import storage
+from app.ai import pdf_questions
+from app.ai.llm import AIUnavailableError
+from app.assignments import pdf_text, storage
 from app.assignments.join_codes import new_join_code, normalize_join_code
 from app.assignments.models import Assignment, Course, Enrollment, Question
 from app.assignments.schemas import (
+    MAX_INSTRUCTIONS_CHARS,
+    MAX_PROMPT_CHARS,
+    MAX_QUESTIONS,
     AssignmentCreate,
     AssignmentFields,
     AssignmentOut,
@@ -24,7 +30,7 @@ from app.assignments.schemas import (
     JoinCourseIn,
     QuestionCreate,
 )
-from app.core.constants import MAX_PDF_MB
+from app.core.constants import MAX_PDF_MB, AnswerType
 from app.core.security import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -37,6 +43,11 @@ UNKNOWN_JOIN_CODE = "No course has that code. Check it with your professor."
 PDF_TOO_LARGE = f"PDF must be {MAX_PDF_MB} MB or smaller"
 NOT_A_PDF = "File must be a PDF"
 PDF_STORAGE_FAILED = "Could not store the PDF. Try again later."
+NO_QUESTIONS_FOUND = "No questions were found in the PDF. Write the first question here."
+DEFAULT_PDF_TITLE = "Assignment from PDF"
+HTTP_UNPROCESSABLE = 422
+MAX_TITLE_CHARS = 200
+MAX_LANGUAGE_CHARS = 32
 
 MAX_PDF_BYTES = MAX_PDF_MB * 1024 * 1024
 # Every PDF file starts with these bytes, whatever its name or claimed content type says.
@@ -102,7 +113,87 @@ def join_course(db: Session, student: CurrentUser, body: JoinCourseIn) -> Enroll
 def create_assignment(db: Session, professor: CurrentUser, body: AssignmentCreate) -> AssignmentOut:
     """Create an assignment and its questions in one of this professor's courses."""
     course = _get_owned_course(db, professor, body.course_id)
+    return _add_assignment(db, course, body)
+
+
+def create_assignment_from_pdf(
+    db: Session, professor: CurrentUser, course_id: uuid.UUID, file: BinaryIO, file_name: str | None
+) -> AssignmentOut:
+    """Read an assignment handout into a new draft: its title, instructions and questions,
+    each with an answer type. The professor reviews the draft before publishing."""
+    course = _get_owned_course(db, professor, course_id)
+    content = _read_pdf(file)
+    try:
+        text = pdf_text.extract_text(content)
+    except pdf_text.UnreadablePdfError as exc:
+        raise HTTPException(status_code=HTTP_UNPROCESSABLE, detail=str(exc)) from exc
+    try:
+        # A scanned PDF has no text, so there's nothing for the model to read.
+        detected = pdf_questions.detect_questions(text) if text else None
+    except AIUnavailableError as exc:
+        # Nothing is created, so trying again can't leave duplicate drafts.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
+    assignment_id = uuid.uuid4()
+    path = f"assignments/{assignment_id}/{uuid.uuid4()}.pdf"
+    try:
+        storage.upload_pdf(path, content)
+    except storage.StorageError as error:
+        logger.error("PDF upload failed course_id=%s reason=%s", course.id, error)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=PDF_STORAGE_FAILED
+        ) from error
+    body = _draft_from_pdf(course.id, detected, text, file_name)
+    return _add_assignment(db, course, body, assignment_id=assignment_id, source_pdf=path)
+
+
+def _draft_from_pdf(
+    course_id: uuid.UUID,
+    detected: pdf_questions.DetectedAssignment | None,
+    text: str,
+    file_name: str | None,
+) -> AssignmentCreate:
+    """The draft to create. Without detected questions it keeps the PDF's text as the
+    instructions and has one question for the professor to write."""
+    questions = [
+        QuestionCreate(
+            prompt=question.prompt[:MAX_PROMPT_CHARS],
+            answer_type=question.answer_type,
+            language=question.language[:MAX_LANGUAGE_CHARS] if question.language else None,
+        )
+        for question in (detected.questions if detected else [])[:MAX_QUESTIONS]
+    ]
+    instructions = detected.instructions if detected else ""
+    if not questions:
+        questions = [QuestionCreate(prompt=NO_QUESTIONS_FOUND, answer_type=AnswerType.TEXT)]
+        instructions = instructions or text
+    title = (detected.title if detected else "") or _title_from(file_name)
+    return AssignmentCreate(
+        course_id=course_id,
+        title=title[:MAX_TITLE_CHARS],
+        instructions=instructions[:MAX_INSTRUCTIONS_CHARS],
+        questions=questions,
+    )
+
+
+def _title_from(file_name: str | None) -> str:
+    stem = PurePath(file_name or "").stem.replace("_", " ").replace("-", " ").strip()
+    return stem or DEFAULT_PDF_TITLE
+
+
+def _add_assignment(
+    db: Session,
+    course: Course,
+    body: AssignmentCreate,
+    *,
+    assignment_id: uuid.UUID | None = None,
+    source_pdf: str | None = None,
+) -> AssignmentOut:
     assignment = Assignment(
+        id=assignment_id or uuid.uuid4(),
+        source_pdf=source_pdf,
         course_id=course.id,
         title=body.title,
         instructions=body.instructions,

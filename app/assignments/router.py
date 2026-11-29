@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.assignments import service
@@ -71,6 +71,19 @@ def publish_assignment(
     assignment_id: uuid.UUID, db: DbSession, professor: Professor
 ) -> AssignmentOut:
     return service.publish_assignment(db, professor, assignment_id)
+
+
+@router.post("/pdf", response_model=AssignmentOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit(RATE_LIMIT_PDF_UPLOAD)
+def create_assignment_from_pdf(
+    request: Request,
+    course_id: Annotated[uuid.UUID, Form()],
+    file: UploadFile,
+    db: DbSession,
+    professor: Professor,
+) -> AssignmentOut:
+    """Read a handout PDF into a new draft with its questions, for the professor to review."""
+    return service.create_assignment_from_pdf(db, professor, course_id, file.file, file.filename)
 
 
 @router.post("/{assignment_id}/pdf", response_model=AssignmentOut)
