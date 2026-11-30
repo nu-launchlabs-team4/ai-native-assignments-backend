@@ -188,6 +188,15 @@ def _segments(session: WorkSession) -> list[StepSegmentOut]:
     return segments
 
 
+def seconds_per_step(session: WorkSession) -> dict[Step, float]:
+    """How long the session spent on each step, in seconds, for the professor's analytics."""
+    totals: dict[Step, float] = {}
+    for segment in _segments(session):
+        seconds = (_aware(segment.ended_at) - _aware(segment.started_at)).total_seconds()
+        totals[segment.step] = totals.get(segment.step, 0.0) + max(seconds, 0.0)
+    return totals
+
+
 def _event_out(event: ActivityEvent) -> ActivityEventOut:
     detail = event.detail
     if event.type == ActivityEventType.SNAPSHOT and detail is not None:

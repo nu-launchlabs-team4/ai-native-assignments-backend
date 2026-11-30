@@ -84,7 +84,7 @@ def list_submissions(
                 status=submission.status,
                 submitted_at=submission.submitted_at,
                 review_priority=summary.review_priority
-                if (summary := _summary(submission))
+                if (summary := read_summary(submission))
                 else None,
             )
             for submission, email in rows
@@ -104,7 +104,7 @@ def get_review(
         student_name=student_name,
         status=submission.status,
         submitted_at=submission.submitted_at,
-        summary=_summary(submission),
+        summary=read_summary(submission),
     )
 
 
@@ -234,7 +234,7 @@ def _answers(questions: list[Question], answers: dict[uuid.UUID, str]) -> list[T
     ]
 
 
-def _summary(submission: Submission) -> ReasoningSummary | None:
+def read_summary(submission: Submission) -> ReasoningSummary | None:
     """The reasoning summary saved on the submission (backend #12), or None until then."""
     if not submission.summary:
         return None
