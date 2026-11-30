@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     local_storage_dir: str = "local-storage"
     # The API's own address, which links to locally stored files point at.
     public_api_url: str = "http://localhost:8010"
+    # The courses' time zone: a due date read from a PDF without one is in this zone.
+    course_timezone: str = "America/New_York"
     # Where students' tests run (app/test_runs/runner.py): e2b, a hosted sandbox with
     # E2B_API_KEY, or fake, canned results for tests and working offline.
     test_runner: Literal["e2b", "fake"] = "e2b"

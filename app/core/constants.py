@@ -152,6 +152,9 @@ MAX_TEST_REPORT_BYTES = 2_000_000
 # The runs a submission lists, newest first.
 MAX_TEST_RUNS_LISTED = 50
 
+# The most points an assignment can be worth.
+MAX_ASSIGNMENT_POINTS = 10_000
+
 # A question's grading rubric: criteria, each with a title, a description and points.
 MAX_RUBRIC_CRITERIA = 20
 MAX_RUBRIC_TITLE_CHARS = 120

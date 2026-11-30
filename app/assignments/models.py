@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -92,6 +93,9 @@ class Assignment(Base):
     rubric_points_visible: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    # When it's due, and what it's worth: shown to students up front. Both optional.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    points: Mapped[int | None] = mapped_column(Integer)
     # Whether students can run their code projects' tests in a sandbox (app/test_runs).
     test_runs_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # An earlier assignment in the same course that this one builds on. Starting this one
