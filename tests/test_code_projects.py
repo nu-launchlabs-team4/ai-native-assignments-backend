@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import service as ai_service
 from app.core.constants import MAX_PROJECT_FILE_CHARS_FOR_AI, MAX_PROJECT_FILES, Role
+from app.submissions.answers import numbered
 from tests.conftest import LoginAs, enroll
 
 PROFESSOR_ID = str(uuid.uuid4())
@@ -200,5 +201,7 @@ def test_the_tutor_reads_every_file_and_knows_which_are_provided(
 
     context = systems[0]
     assert "--- jsontree/JsonNode.java (provided by the assignment, read-only) ---" in context
-    assert "--- jsontree/JsonString.java ---\n" + STRING_CLASS in context
+    # Numbered by line, so the tutor can point to "line 4".
+    assert "--- jsontree/JsonString.java ---\n" + numbered(STRING_CLASS) in context
+    assert "4 |   public String prettyPrint()" in context
     assert "… (cut short)" in context

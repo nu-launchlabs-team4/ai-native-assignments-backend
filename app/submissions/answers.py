@@ -295,7 +295,8 @@ def describe(question: Question, content: str) -> str:
     """The answer as the AI tutor reads it. Links are text only: nothing ever opens them.
     Files are their names and the student's captions. A graph is its nodes and arrows, with
     no analysis: spotting a cycle is the student's job. A code project is its files, each
-    and all of them capped so the context stays bounded."""
+    and all of them capped so the context stays bounded. Code is numbered by line, so the
+    tutor can point to "line 4"."""
     if question.answer_type == AnswerType.CODE_PROJECT:
         return _describe_project(question, content)
     if question.answer_type == AnswerType.GRAPH:
@@ -316,7 +317,18 @@ def describe(question: Question, content: str) -> str:
             for label in question.link_labels or []
         ]
         return "\n".join(lines)
+    if question.answer_type == AnswerType.CODE:
+        return numbered(content)
     return content
+
+
+def numbered(code: str) -> str:
+    """Code with its line numbers, as `  4 | for ch in text:`, for the tutor to point at."""
+    if not code.strip():
+        return "(no code yet)"
+    lines = code.split("\n")
+    width = len(str(len(lines)))
+    return "\n".join(f"{number:>{width}} | {line}" for number, line in enumerate(lines, start=1))
 
 
 def _describe_graph(content: str) -> str:
@@ -341,8 +353,8 @@ def _describe_project(question: Question, content: str) -> str:
     budget = MAX_PROJECT_CHARS_FOR_AI
     for path in sorted(files):
         code = files[path]
-        if len(code) > MAX_PROJECT_FILE_CHARS_FOR_AI:
-            code = code[:MAX_PROJECT_FILE_CHARS_FOR_AI] + "\n… (cut short)"
+        cut = len(code) > MAX_PROJECT_FILE_CHARS_FOR_AI
+        code = numbered(code[:MAX_PROJECT_FILE_CHARS_FOR_AI]) + ("\n… (cut short)" if cut else "")
         if budget - len(code) < 0:
             parts.append(f"(and {len(files) - len(parts)} more files, left out for length)")
             break
