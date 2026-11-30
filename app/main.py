@@ -10,6 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.ai.router import router as ai_router
 from app.ai.router import submission_ai_router
+from app.analytics.router import assignments_router as analytics_assignments_router
+from app.analytics.router import courses_router as analytics_courses_router
+from app.analytics.router import professor_router
 from app.assignments.router import courses_router, local_files_router
 from app.assignments.router import router as assignments_router
 from app.core.config import get_settings
@@ -70,6 +73,9 @@ for router in (
     test_runs_router,
     review_assignments_router,
     review_submissions_router,
+    professor_router,
+    analytics_assignments_router,
+    analytics_courses_router,
 ):
     app.include_router(router)
 

@@ -152,6 +152,14 @@ MAX_TEST_REPORT_BYTES = 2_000_000
 # The runs a submission lists, newest first.
 MAX_TEST_RUNS_LISTED = 50
 
+# Professor analytics (app/analytics): a class-level number from fewer students than this is
+# hidden, so no single student can be picked out of it.
+MIN_STUDENTS_FOR_AGGREGATES = 5
+# The attention list: published assignments due within this many hours, and how long a
+# submission's summary may still be being written in the background before it counts as failed.
+DUE_SOON_HOURS = 48
+SUMMARY_GRACE_MINUTES = 2
+
 # The most points an assignment can be worth.
 MAX_ASSIGNMENT_POINTS = 10_000
 
