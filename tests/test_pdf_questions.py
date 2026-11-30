@@ -338,3 +338,29 @@ def test_points_out_of_range_are_dropped(points: float, expected: int | None) ->
     detected = pdf_questions.parse_detected(json.dumps({**DETECTED, "points": points}))
 
     assert detected is not None and detected.points == expected
+
+
+def test_the_model_is_asked_for_clean_markdown_without_the_logistics(
+    api: TestClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch, uploaded: dict
+) -> None:
+    formatted = {
+        **DETECTED,
+        "instructions": "## Overview\n\nRun two models.\n\n## What you need\n\n- 8 GB of memory",
+        "questions": [
+            {
+                "prompt": '1. Run `curl` 3 times.\n2. Set `"temperature": 0`.',
+                "answer_type": "text",
+            }
+        ],
+    }
+    model = use_model(monkeypatch, [json.dumps(formatted)])
+
+    draft = upload(api, course(api, login_as), make_pdf(HANDOUT)).json()
+
+    system, _ = model.calls[0]
+    assert "How to format instructions and prompts (Markdown)" in system
+    assert "only fix the layout" in system
+    assert "not the due date, points or how to hand in" in system
+    # The formatting is kept as the model wrote it.
+    assert draft["instructions"] == formatted["instructions"]
+    assert draft["questions"][0]["prompt"] == '1. Run `curl` 3 times.\n2. Set `"temperature": 0`.'
