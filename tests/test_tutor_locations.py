@@ -50,7 +50,8 @@ def test_every_help_level_names_the_question_and_line(
     submission = start(api, login_as, assignment)
     finish_attempt(api, submission["id"], all_answers(assignment))
     model = mock_llm(
-        monkeypatch, ["In Question 1, look at line 2.", "In Question 1, look at line 2."]
+        monkeypatch,
+        ["In Question 1, look at line 2.", "In Question 1, look at line 2.", '{"locations": []}'],
     )
 
     api.post(f"/ai/submissions/{submission['id']}/chat", json={"message": "Where's my bug?"})
