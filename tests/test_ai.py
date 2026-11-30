@@ -217,6 +217,7 @@ def test_chat_is_rate_limited(
         lambda **kwargs: SimpleNamespace(
             id=uuid.uuid4(),
             content="Try breaking the problem into smaller steps.",
+            locations=None,
         ),
     )
 

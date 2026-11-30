@@ -50,6 +50,7 @@ def chat(
     return ChatResponse(
         message_id=saved_message.id,
         reply=saved_message.content,
+        locations=saved_message.locations or [],
     )
 
 

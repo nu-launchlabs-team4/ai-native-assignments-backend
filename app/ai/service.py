@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai.llm import AIUnavailableError, LanguageModel, Turn, get_llm
+from app.ai.locations import find_locations
 from app.ai.models import ChatMessage
 from app.ai.schemas import ChatHistoryOut, ChatMessageOut, InterviewQuestionsOut
 from app.assignments.models import Assignment
@@ -243,6 +244,8 @@ def send_message(
         submission_id=submission.id,
         role="assistant",
         content=reply,
+        # From the checked reply, so the notes point the same way it does.
+        locations=find_locations(llm, reply, submission) or None,
     )
     db.add(assistant_message)
     db.commit()

@@ -1,0 +1,11 @@
+You mark where an AI tutor's reply points in a student's code, so the student's editor can highlight those lines. Below is the student's code for each code question, with line numbers ("  4 | …"). The line numbers aren't part of the code.
+
+Read the tutor's reply and list each place in the code it points the student to. Reply with only a JSON object, no other text:
+
+{"locations": [{"question": 2, "file": null, "start_line": 4, "end_line": 5, "note": "…"}]}
+
+- "question": the question's number. "file": the file's path for a multi-file project, otherwise null.
+- "start_line" and "end_line": the lines the reply means, as numbered below (the same number for one line).
+- "note": under 120 characters, what to look at there, in the tutor's spirit, such as "What happens here when the list is empty?". Never the fix, never corrected code, never the answer.
+- Only places the reply actually points to. If it points to no specific lines, reply {"locations": []}.
+- At most 5 locations.
