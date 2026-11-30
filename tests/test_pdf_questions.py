@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.ai import pdf_questions
 from app.ai.llm import AIUnavailableError
+from app.ai.pdf_questions import DueDate
 from app.assignments import storage
 from app.assignments.service import NO_QUESTIONS_FOUND
 from app.core.constants import Role
@@ -249,3 +251,90 @@ def test_students_cant_create_assignments_from_a_pdf(
     login_as(Role.STUDENT, str(uuid.uuid4()))
 
     assert upload(api, course_id, make_pdf(HANDOUT)).status_code == 403
+
+
+# Due date, points, and file or link answers (#80)
+
+
+def test_the_due_date_points_and_file_or_link_answers_come_from_the_handout(
+    api: TestClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch, uploaded: dict
+) -> None:
+    reply = {
+        **DETECTED,
+        "due": {"year": 2026, "month": 12, "day": 8, "time": "14:59"},
+        "points": 5,
+        "questions": [
+            {"prompt": "Draw the precedence graph.", "answer_type": "file"},
+            {
+                "prompt": "Deploy your app and share the code.",
+                "answer_type": "link",
+                "link_labels": ["Deployed app", "Source repository", "deployed APP"],
+            },
+            {"prompt": "Share your repository.", "answer_type": "link", "link_labels": []},
+        ],
+    }
+    use_model(monkeypatch, [json.dumps(reply)])
+
+    draft = upload(api, course(api, login_as), make_pdf(HANDOUT)).json()
+
+    # 2:59 PM in New York (the default course time zone) is 19:59 UTC in December.
+    assert draft["due_at"] == "2026-12-08T19:59:00Z"
+    assert draft["points"] == 5
+    assert [(q["answer_type"], q["link_labels"]) for q in draft["questions"]] == [
+        ("file", None),
+        ("link", ["Deployed app", "Source repository"]),
+        ("link", ["Link"]),
+    ]
+
+
+def test_a_handout_without_a_due_date_or_points_leaves_them_empty(
+    api: TestClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch, uploaded: dict
+) -> None:
+    use_model(monkeypatch, [json.dumps({**DETECTED, "due": None, "points": None})])
+
+    draft = upload(api, course(api, login_as), make_pdf(HANDOUT)).json()
+
+    assert (draft["due_at"], draft["points"]) == (None, None)
+
+
+NOW = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
+NEW_YORK = "America/New_York"
+
+
+@pytest.mark.parametrize(
+    ("due", "expected"),
+    [
+        # No year: the next Dec 8, this year.
+        (DueDate(month=12, day=8, time="14:59"), "2026-12-08T14:59:00-05:00"),
+        # No year, and Oct 1 has passed: next year.
+        (DueDate(month=10, day=1, time="09:00"), "2027-10-01T09:00:00-04:00"),
+        # No time: the end of that day.
+        (DueDate(month=12, day=8), "2026-12-08T23:59:00-05:00"),
+        # A time that isn't one is treated as no time.
+        (DueDate(month=12, day=8, time="25:99"), "2026-12-08T23:59:00-05:00"),
+        (DueDate(month=12, day=8, year=2027), "2027-12-08T23:59:00-05:00"),
+    ],
+)
+def test_due_at_fills_in_the_year_time_and_time_zone(due: DueDate, expected: str) -> None:
+    assert pdf_questions.due_at(due, NEW_YORK, NOW) == datetime.fromisoformat(expected)
+
+
+def test_due_at_is_none_for_a_date_that_doesnt_exist() -> None:
+    assert pdf_questions.due_at(DueDate(month=2, day=30), NEW_YORK, NOW) is None
+    assert pdf_questions.due_at(None, NEW_YORK, NOW) is None
+
+
+def test_today_is_the_courses_date_not_utcs() -> None:
+    # 2 AM UTC on Dec 1 is still Nov 30 in New York, so Nov 30 hasn't passed there yet.
+    late = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+
+    assert pdf_questions.due_at(
+        DueDate(month=11, day=30), NEW_YORK, late
+    ) == datetime.fromisoformat("2026-11-30T23:59:00-05:00")
+
+
+@pytest.mark.parametrize(("points", "expected"), [(5, 5), (7.5, 8), (-1, None), (10**6, None)])
+def test_points_out_of_range_are_dropped(points: float, expected: int | None) -> None:
+    detected = pdf_questions.parse_detected(json.dumps({**DETECTED, "points": points}))
+
+    assert detected is not None and detected.points == expected

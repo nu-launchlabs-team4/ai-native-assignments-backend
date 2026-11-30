@@ -233,6 +233,8 @@ def list_student_assignments(db: Session, student: CurrentUser) -> list[StudentA
             course_id=assignment.course_id,
             course_title=course_title,
             published_at=assignment.published_at,
+            due_at=assignment.due_at,
+            points=assignment.points,
             submission_id=submission.id if submission else None,
             status=submission.status if submission else None,
             current_step=submission.current_step if submission else None,

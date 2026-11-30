@@ -6,7 +6,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.assignments.schemas import MAX_QUESTIONS, AssignmentOut
+from app.assignments.schemas import MAX_QUESTIONS, AssignmentOut, UtcDatetime
 from app.core.constants import EvaluationVerdict, Step, SubmissionStatus
 
 # Room for a code project: a package of classes and their tests.
@@ -96,6 +96,9 @@ class StudentAssignmentOut(BaseModel):
     course_id: uuid.UUID
     course_title: str
     published_at: datetime
+    # When it's due and what it's worth, if the professor set them.
+    due_at: UtcDatetime | None
+    points: int | None
     # None until the student opens the assignment.
     submission_id: uuid.UUID | None
     status: SubmissionStatus | None

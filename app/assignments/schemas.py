@@ -1,12 +1,21 @@
 """Pydantic request and response schemas for assignments."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.core.constants import (
+    MAX_ASSIGNMENT_POINTS,
     MAX_LINK_LABEL_CHARS,
     MAX_LINKS_PER_QUESTION,
     MAX_PROJECT_FILES,
@@ -26,6 +35,18 @@ MAX_QUESTIONS = 100
 MAX_PROMPT_CHARS = 10_000
 MAX_STARTER_CODE_CHARS = 50_000
 MAX_INSTRUCTIONS_CHARS = 20_000
+
+
+def _in_utc(moment: datetime | None) -> datetime | None:
+    """A stored time, in UTC, always with its zone: the test database (SQLite) drops it, and a
+    browser would read a time without one as its own local time."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+
+
+# A time read back from the database, sent with its zone.
+UtcDatetime = Annotated[datetime, AfterValidator(_in_utc)]
 
 
 class CourseCreate(BaseModel):
@@ -163,6 +184,9 @@ class AssignmentFields(BaseModel):
     final_check: FinalCheck = FinalCheck.AI_INTERVIEW
     # Whether students see each rubric criterion's points, or only the criteria.
     rubric_points_visible: bool = False
+    # When it's due (with a time zone) and what it's worth. Both optional.
+    due_at: AwareDatetime | None = None
+    points: int | None = Field(default=None, ge=0, le=MAX_ASSIGNMENT_POINTS)
     # Whether students can run their Java and Python code projects' tests.
     test_runs_enabled: bool = False
     # An earlier assignment in the same course that this one builds on.
@@ -191,6 +215,8 @@ class AssignmentOut(BaseModel):
     help_level: HelpLevel
     final_check: FinalCheck
     rubric_points_visible: bool
+    due_at: UtcDatetime | None
+    points: int | None
     test_runs_enabled: bool
     previous_assignment_id: uuid.UUID | None
     published_at: datetime | None

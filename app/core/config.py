@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     # From `claude setup-token`: logs the Claude Code CLI in inside Docker. A secret.
     claude_code_oauth_token: str | None = None
+    # The courses' time zone: a due date read from a PDF without one is in this zone.
+    course_timezone: str = "America/New_York"
     # Where students' tests run (app/test_runs/runner.py): e2b, a hosted sandbox with
     # E2B_API_KEY, or fake, canned results for tests and working offline.
     test_runner: Literal["e2b", "fake"] = "e2b"

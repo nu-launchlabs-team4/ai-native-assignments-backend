@@ -30,6 +30,7 @@ from app.assignments.schemas import (
     JoinCourseIn,
     QuestionCreate,
 )
+from app.core.config import get_settings
 from app.core.constants import MAX_PDF_MB, AnswerType
 from app.core.security import CurrentUser
 
@@ -162,6 +163,7 @@ def _draft_from_pdf(
             prompt=question.prompt[:MAX_PROMPT_CHARS],
             answer_type=question.answer_type,
             language=question.language[:MAX_LANGUAGE_CHARS] if question.language else None,
+            link_labels=question.link_labels,
         )
         for question in (detected.questions if detected else [])[:MAX_QUESTIONS]
     ]
@@ -170,10 +172,15 @@ def _draft_from_pdf(
         questions = [QuestionCreate(prompt=NO_QUESTIONS_FOUND, answer_type=AnswerType.TEXT)]
         instructions = instructions or text
     title = (detected.title if detected else "") or _title_from(file_name)
+    timezone = get_settings().course_timezone
     return AssignmentCreate(
         course_id=course_id,
         title=title[:MAX_TITLE_CHARS],
         instructions=instructions[:MAX_INSTRUCTIONS_CHARS],
+        due_at=pdf_questions.due_at(
+            detected.due if detected else None, timezone, datetime.now(UTC)
+        ),
+        points=detected.points if detected else None,
         questions=questions,
     )
 
@@ -201,6 +208,8 @@ def _add_assignment(
         help_level=body.help_level,
         final_check=body.final_check,
         rubric_points_visible=body.rubric_points_visible,
+        due_at=body.due_at.astimezone(UTC) if body.due_at else None,
+        points=body.points,
         test_runs_enabled=body.test_runs_enabled,
         previous_assignment_id=_previous_assignment(db, course.id, body.previous_assignment_id),
         questions=_questions(body),
@@ -242,6 +251,8 @@ def update_assignment(
     assignment.help_level = body.help_level
     assignment.final_check = body.final_check
     assignment.rubric_points_visible = body.rubric_points_visible
+    assignment.due_at = body.due_at.astimezone(UTC) if body.due_at else None
+    assignment.points = body.points
     assignment.test_runs_enabled = body.test_runs_enabled
     assignment.previous_assignment_id = _previous_assignment(
         db, assignment.course_id, body.previous_assignment_id, assignment.id

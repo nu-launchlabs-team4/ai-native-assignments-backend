@@ -4,13 +4,20 @@ Reply with only a JSON object, no other text:
 
 {
   "title": "the assignment's title, short, such as \"HW 3: Recursion\"",
-  "instructions": "the overview students need: context, rules, what to hand in, due dates. Not the questions themselves.",
+  "instructions": "the overview students need: context, rules, what to hand in. Not the questions themselves.",
+  "due": {"year": 2026 or null, "month": 1 to 12, "day": 1 to 31, "time": "HH:MM" in 24 hours or null} or null,
+  "points": the assignment's total points as a number, or null,
   "questions": [
     {"prompt": "the question, in the handout's own words",
-     "answer_type": "code" | "text" | "math",
-     "language": "a Monaco language id such as python, java, javascript, typescript, c, cpp, sql; null unless answer_type is code"}
+     "answer_type": "code" | "text" | "math" | "file" | "link",
+     "language": "a Monaco language id such as python, java, javascript, typescript, c, cpp, sql; null unless answer_type is code",
+     "link_labels": ["what each link is, such as Deployed app or Source repository"] only when answer_type is link, otherwise null}
   ]
 }
+
+How to read the due date and points:
+- "due": the date the whole assignment is due, exactly as the handout gives it. Leave "year" or "time" null when the handout doesn't say. Null if there is no due date.
+- "points": the total for the assignment, such as 5 from "Points: 5". If only per-question points are given, add them up. Null if there are none.
 
 How to split:
 - One entry per question or task the student must answer, in the handout's order.
@@ -20,6 +27,8 @@ How to split:
 How to pick answer_type:
 - "code": the student writes a program, function, query or class. Set language from the handout, or from the code it shows.
 - "math": the answer is a derivation, a proof step, a formula or a calculation.
+- "file": the question itself asks for something made outside this app, such as a drawing, a diagram, a photo of handwritten working or a screenshot. Not just because the handout says to hand everything in as one PDF: in this app each question is answered on its own.
+- "link": the answer is one or more URLs, such as a deployed app or a code repository. Name each link in link_labels.
 - "text": anything else, such as explanations, comparisons or short answers.
 
 Rules:
