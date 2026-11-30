@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
+from dotenv import load_dotenv
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -299,6 +300,9 @@ def supabase_headers(secret_key: str) -> dict[str, str]:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # Read .env too, so the seed runs outside Docker (python -m app.seed). Values already set
+    # in the environment win.
+    load_dotenv(override=False)
     secret_key = os.environ.get("SUPABASE_SECRET_KEY")
     password = os.environ.get("SEED_PASSWORD")
     if not secret_key or not password:
