@@ -109,6 +109,9 @@ def test_chat_uses_assignment_help_level_and_logs_both_messages(
 
     tutor_system_prompt = llm.calls[0][0]
     assert "APPROACH" in tutor_system_prompt
+    # The tutor knows what the chat displays (frontend #99): Markdown and LaTeX, no diagrams.
+    assert "the chat displays Markdown and LaTeX math" in tutor_system_prompt
+    assert "Keep its Markdown and LaTeX formatting" in llm.calls[1][0]
 
     messages = db_session.scalars(
         select(ChatMessage)

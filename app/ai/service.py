@@ -45,7 +45,7 @@ LIST_MARKER = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*")
 
 
 def load_prompt(name: str) -> str:
-    """Load a system prompt: a help level's tutor instructions, or the interview writer's."""
+    """Load a system prompt, such as a help level's tutor instructions or the chat's formatting."""
     prompt_path = PROMPT_DIR / f"{name}.txt"
     try:
         return prompt_path.read_text(encoding="utf-8")
@@ -135,7 +135,8 @@ def _review_reply(llm: LanguageModel, reply: str, context: str) -> str:
             "If the reply gives a complete solution, finished function, full code, "
             "or final answer, rewrite it as a concise hint that asks the student "
             "to do the key reasoning themselves. Otherwise preserve its helpful "
-            "meaning. Never add a solution. Return only the final student-facing reply."
+            "meaning. Keep its Markdown and LaTeX formatting. Never add a solution. "
+            "Return only the final student-facing reply."
         ),
         turns=[
             Turn(
@@ -221,7 +222,7 @@ def send_message(
     try:
         draft_reply = llm.reply(
             system=(
-                f"{prompt}\n\n"
+                f"{prompt}\n\n{load_prompt('chat_format')}\n\n"
                 "Use only the assignment and student context supplied below. "
                 "Do not reveal a complete solution.\n\n"
                 f"{context}"
