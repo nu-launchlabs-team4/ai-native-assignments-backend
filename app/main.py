@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.router import router as ai_router
 from app.ai.router import submission_ai_router
-from app.assignments.router import courses_router
+from app.assignments.router import courses_router, local_files_router
 from app.assignments.router import router as assignments_router
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -59,6 +59,7 @@ for router in (
     auth_router,
     users_router,
     courses_router,
+    local_files_router,
     assignments_router,
     submissions_router,
     student_router,
