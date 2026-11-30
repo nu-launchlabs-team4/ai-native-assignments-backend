@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 # Files kept on this machine with STORAGE_BACKEND=local
 local-storage/
+
+# Logs from scripts/start-local.sh
+local-logs/
