@@ -1,7 +1,8 @@
+
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.assignments import service
@@ -45,6 +46,20 @@ def join_course(body: JoinCourseIn, db: DbSession, student: Student) -> Enrollme
 @router.post("", response_model=AssignmentOut, status_code=status.HTTP_201_CREATED)
 def create_assignment(body: AssignmentCreate, db: DbSession, professor: Professor) -> AssignmentOut:
     return service.create_assignment(db, professor, body)
+
+
+@router.post("/pdf", response_model=AssignmentOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit(RATE_LIMIT_PDF_UPLOAD)
+def create_assignment_from_pdf(
+    request: Request,
+    file: UploadFile,
+    course_id: Annotated[uuid.UUID, Form()],
+    db: DbSession,
+    professor: Professor,
+) -> AssignmentOut:
+    return service.create_assignment_from_pdf(
+        db, professor, course_id, file.file
+    )
 
 
 @router.get("", response_model=list[AssignmentOut])

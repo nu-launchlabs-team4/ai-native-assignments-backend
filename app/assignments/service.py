@@ -7,12 +7,19 @@ from typing import BinaryIO
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.ai.llm import AIUnavailableError
 from app.assignments import storage
 from app.assignments.join_codes import new_join_code, normalize_join_code
 from app.assignments.models import Assignment, Course, Enrollment, Question
+from app.assignments.pdf_parser import (
+    PDFExtractionError,
+    PDFParsingError,
+    extract_pdf_text,
+    parse_assignment_with_llm,
+)
 from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentFields,
@@ -37,6 +44,9 @@ UNKNOWN_JOIN_CODE = "No course has that code. Check it with your professor."
 PDF_TOO_LARGE = f"PDF must be {MAX_PDF_MB} MB or smaller"
 NOT_A_PDF = "File must be a PDF"
 PDF_STORAGE_FAILED = "Could not store the PDF. Try again later."
+PDF_EXTRACTION_FAILED = "Could not extract text from the PDF."
+PDF_PARSING_FAILED = "Could not extract valid assignment questions from the PDF."
+AI_UNAVAILABLE = "The AI service is temporarily unavailable. Try again later."
 
 MAX_PDF_BYTES = MAX_PDF_MB * 1024 * 1024
 # Every PDF file starts with these bytes, whatever its name or claimed content type says.
@@ -117,6 +127,107 @@ def create_assignment(db: Session, professor: CurrentUser, body: AssignmentCreat
     db.commit()
     db.refresh(assignment)
     logger.info("Assignment created assignment_id=%s", assignment.id)
+    return AssignmentOut.model_validate(assignment)
+
+def create_assignment_from_pdf(
+    db: Session,
+    professor: CurrentUser,
+    course_id: uuid.UUID,
+    file: BinaryIO,
+) -> AssignmentOut:
+    """Create a draft assignment by extracting questions from an uploaded PDF."""
+
+    # 1. Verify that the professor owns the course.
+    course = _get_owned_course(db, professor, course_id)
+
+    # 2. Read and validate the uploaded PDF.
+    content = _read_pdf(file)
+
+    # 3. Extract text from the PDF.
+    try:
+        pdf_text = extract_pdf_text(content)
+    except PDFExtractionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=PDF_EXTRACTION_FAILED,
+        ) from error
+
+    # 4. Use the LLM to identify the assignment and its questions.
+    try:
+        extracted = parse_assignment_with_llm(pdf_text)
+    except AIUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AI_UNAVAILABLE,
+        ) from error
+    except PDFParsingError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=PDF_PARSING_FAILED,
+        ) from error
+
+    # 5. Validate the extracted assignment data.
+    body = AssignmentFields(
+        title=extracted.title,
+        instructions=extracted.instructions,
+        questions=extracted.questions,
+    )
+
+    # 6. Generate an ID and storage path for the PDF.
+    assignment_id = uuid.uuid4()
+    path = f"assignments/{assignment_id}/{uuid.uuid4()}.pdf"
+
+    # 7. Upload the original PDF to storage.
+    try:
+        storage.upload_pdf(path, content)
+    except storage.StorageError as error:
+        logger.error(
+            "PDF upload failed course_id=%s reason=%s",
+            course.id,
+            error,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=PDF_STORAGE_FAILED,
+        ) from error
+
+    # 8. Create the assignment as a draft.
+    assignment = Assignment(
+        id=assignment_id,
+        course_id=course.id,
+        title=body.title,
+        instructions=body.instructions,
+        ai_policy=body.ai_policy,
+        help_level=body.help_level,
+        final_check=body.final_check,
+        rubric_points_visible=body.rubric_points_visible,
+        previous_assignment_id=None,
+        source_pdf=path,
+        questions=_questions(body),
+    )
+
+    # 9. Save the assignment and its questions in the database.
+    db.add(assignment)
+
+    try:
+        db.commit()
+        db.refresh(assignment)
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception(
+            "Failed to save PDF-generated assignment course_id=%s",
+            course.id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not save the generated assignment.",
+        ) from None
+
+    logger.info(
+        "PDF assignment created assignment_id=%s",
+        assignment.id,
+    )
+
     return AssignmentOut.model_validate(assignment)
 
 
