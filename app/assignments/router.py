@@ -1,10 +1,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.assignments import service
+from app.assignments import service, storage
 from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentOut,
@@ -21,6 +22,8 @@ from app.core.security import CurrentUser, require_role
 
 router = APIRouter(prefix="/assignments", tags=["assignments"])
 courses_router = APIRouter(prefix="/courses", tags=["courses"])
+# Files kept on this machine with STORAGE_BACKEND=local, opened by signed links (local only).
+local_files_router = APIRouter(prefix=storage.LOCAL_FILES_PATH, tags=["local files"])
 
 DbSession = Annotated[Session, Depends(get_db)]
 Professor = Annotated[CurrentUser, Depends(require_role(Role.PROFESSOR))]
@@ -96,3 +99,19 @@ def upload_assignment_pdf(
     professor: Professor,
 ) -> AssignmentOut:
     return service.upload_assignment_pdf(db, professor, assignment_id, file.file)
+
+
+@local_files_router.get("/{bucket}/{path:path}", response_class=FileResponse)
+def open_local_file(
+    bucket: str, path: str, expires: Annotated[int, Query()], signature: Annotated[str, Query()]
+) -> FileResponse:
+    """A locally stored file, for a signed link that hasn't expired. Like Supabase's signed
+    links, the signature is the permission, so there's no login."""
+    try:
+        target = storage.open_local_file(bucket, path, expires, signature)
+    except storage.StorageError as error:
+        # The same answer for a wrong, expired or missing link, so nothing can be probed.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="File not found"
+        ) from error
+    return FileResponse(target, headers={"X-Content-Type-Options": "nosniff"})
