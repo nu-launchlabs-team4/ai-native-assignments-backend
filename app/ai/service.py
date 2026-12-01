@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 MAX_REPLY_TOKENS = 700
 PROMPT_DIR = Path(__file__).parent / "prompts"
 CHAT_NOT_AVAILABLE = "AI chat is not available for this submission"
+# What the reviewer answers when a tutor reply can go out unchanged.
+KEEP_REPLY = "KEEP"
 # Before the attempt the tutor only explains the questions (backend #97), and the reviewer
 # holds it to that.
 QUESTION_HELP_REVIEW_RULE = (
@@ -156,9 +158,11 @@ def _review_reply(llm: LanguageModel, reply: str, context: str, before_attempt: 
             "Review the tutor reply against the assignment and student context. "
             "If the reply gives a complete solution, finished function, full code, "
             "or final answer, rewrite it as a concise hint that asks the student "
-            f"to do the key reasoning themselves. {rule}Otherwise preserve its helpful "
-            "meaning. Keep its Markdown and LaTeX formatting. Never add a solution. "
-            "Return only the final student-facing reply."
+            f"to do the key reasoning themselves. {rule}Keep its Markdown and LaTeX "
+            "formatting in a rewrite, and never add a solution. "
+            f"If the reply needs no change, answer with only the word {KEEP_REPLY}. "
+            "Otherwise answer with only the rewritten reply the student will read, with "
+            "nothing about your review."
         ),
         turns=[
             Turn(
@@ -170,6 +174,9 @@ def _review_reply(llm: LanguageModel, reply: str, context: str, before_attempt: 
         ],
         max_tokens=MAX_REPLY_TOKENS,
     )
+    # A fine reply goes out exactly as written, so the review never adds its own comments.
+    if reviewed.strip().rstrip(".").upper() == KEEP_REPLY:
+        return reply
     return reviewed or "Which part of your approach would you like to examine next?"
 
 

@@ -207,6 +207,27 @@ def test_complete_solution_is_rewritten_as_a_hint(
     assert "return 42" not in response.json()["reply"]
 
 
+@pytest.mark.parametrize("verdict", ["KEEP", " keep.\n"])
+def test_a_reply_the_review_keeps_goes_out_word_for_word(
+    api: TestClient,
+    login_as: LoginAs,
+    ready_submission: tuple[dict, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    verdict: str,
+) -> None:
+    """The reviewer answers KEEP for a fine reply, so none of its own words reach the student."""
+    _, submission = ready_submission
+    draft = "What does your loop return for an empty string?"
+    model = mock_llm(monkeypatch, [draft, verdict])
+    login_as(Role.STUDENT, STUDENT_ID)
+
+    response = api.post(f"/ai/submissions/{submission['id']}/chat", json={"message": "Hint?"})
+
+    assert response.json()["reply"] == draft
+    reviewer, _ = model.calls[1]
+    assert "answer with only the word KEEP" in reviewer
+
+
 def test_chat_is_rate_limited(
     api: TestClient,
     login_as: LoginAs,
