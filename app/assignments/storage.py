@@ -17,6 +17,7 @@ import httpx
 from app.core.config import get_settings
 
 UPLOAD_TIMEOUT_SECONDS = 30
+REMOVE_BATCH = 1000
 LOCAL_ENV = "local"
 LOCAL_FILES_PATH = "/local-files"
 # Signs links to local files. New on every start, so links don't outlive the server.
@@ -42,6 +43,29 @@ def upload(bucket: str, path: str, content: bytes, content_type: str) -> None:
         response.raise_for_status()
     except httpx.HTTPError as error:
         raise StorageError(f"Upload failed: {type(error).__name__}") from error
+
+
+def remove(bucket: str, paths: list[str]) -> None:
+    """Delete the files at these paths in the bucket. Paths with no file are skipped."""
+    settings = get_settings()
+    if settings.storage_backend == "local":
+        for path in paths:
+            local_file(bucket, path).unlink(missing_ok=True)
+        return
+    url = f"{settings.supabase_url}/storage/v1/object/{bucket}"
+    # Supabase deletes up to 1,000 paths per request.
+    for start in range(0, len(paths), REMOVE_BATCH):
+        try:
+            response = httpx.request(
+                "DELETE",
+                url,
+                json={"prefixes": paths[start : start + REMOVE_BATCH]},
+                headers=_auth_headers(),
+                timeout=UPLOAD_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            raise StorageError(f"Delete failed: {type(error).__name__}") from error
 
 
 def upload_pdf(path: str, content: bytes) -> None:

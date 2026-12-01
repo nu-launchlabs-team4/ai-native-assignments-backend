@@ -69,6 +69,12 @@ def update_assignment(
     return service.update_assignment(db, professor, assignment_id, body)
 
 
+@router.delete("/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_assignment(assignment_id: uuid.UUID, db: DbSession, professor: Professor) -> None:
+    """Delete the assignment with every student's work on it, and its files. Can't be undone."""
+    service.delete_assignment(db, professor, assignment_id)
+
+
 @router.post("/{assignment_id}/publish", response_model=AssignmentOut)
 def publish_assignment(
     assignment_id: uuid.UUID, db: DbSession, professor: Professor

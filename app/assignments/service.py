@@ -7,7 +7,7 @@ from pathlib import PurePath
 from typing import BinaryIO
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,8 @@ from app.assignments.schemas import (
 from app.core.config import get_settings
 from app.core.constants import MAX_PDF_MB, AnswerType
 from app.core.security import CurrentUser
+from app.submissions.answers import parse_files
+from app.submissions.models import StepEntry
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +366,50 @@ def _read_pdf(file: BinaryIO) -> bytes:
     if not content.startswith(PDF_SIGNATURE):
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=NOT_A_PDF)
     return content
+
+
+def delete_assignment(db: Session, professor: CurrentUser, assignment_id: uuid.UUID) -> None:
+    """Delete one of this professor's assignments with every student's work on it, and its files.
+
+    The database removes the questions, submissions, answers, chats, sessions and test runs with
+    it. An assignment that built on this one keeps working, without it.
+    """
+    assignment = _get_owned_assignment(db, professor, assignment_id)
+    pdfs = [assignment.source_pdf] if assignment.source_pdf else []
+    answer_files = _answer_file_paths(db, assignment)
+    db.execute(delete(Assignment).where(Assignment.id == assignment.id))
+    db.commit()
+    logger.info("Assignment deleted assignment_id=%s", assignment_id)
+
+    settings = get_settings()
+    _remove_files(settings.supabase_pdf_bucket, pdfs, assignment_id)
+    _remove_files(settings.supabase_files_bucket, answer_files, assignment_id)
+
+
+def _answer_file_paths(db: Session, assignment: Assignment) -> list[str]:
+    """The stored files the students' file answers list, attempt and revision alike."""
+    file_questions = [q.id for q in assignment.questions if q.answer_type == AnswerType.FILE]
+    if not file_questions:
+        return []
+    contents = db.scalars(
+        select(StepEntry.content).where(StepEntry.question_id.in_(file_questions))
+    )
+    return sorted({f["path"] for content in contents for f in parse_files(content) if f["path"]})
+
+
+def _remove_files(bucket: str, paths: list[str], assignment_id: uuid.UUID) -> None:
+    # The assignment is already gone, so a storage hiccup only leaves files nobody can reach.
+    if not paths:
+        return
+    try:
+        storage.remove(bucket, paths)
+    except storage.StorageError as error:
+        logger.warning(
+            "Files left after deleting assignment_id=%s count=%d: %s",
+            assignment_id,
+            len(paths),
+            error,
+        )
 
 
 def _get_owned_assignment(
