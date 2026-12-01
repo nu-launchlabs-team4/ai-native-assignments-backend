@@ -43,7 +43,9 @@ A walk-through for presenting AI-Native Assignments on a laptop, about 10 minute
    - **Overview** open, with the other sections as rows;
    - questions formatted, with numbered steps and code boxes.
 2. Hide the side panels (‹ and ›) to give the question the room.
-3. The **AI tutor is locked**: the student's own thinking comes first.
+3. **Ask the tutor about the question**, such as "Summarize Question 1":
+   - before the attempt, it only explains what a question asks, and it can't see the student's work;
+   - ask "Is my code right?" and it says feedback comes after **Submit attempt**.
 4. Answer, choose a confidence, write the approach, then **Submit attempt**.
 
 ## 3. A tutor that won't give the answer (2 min)

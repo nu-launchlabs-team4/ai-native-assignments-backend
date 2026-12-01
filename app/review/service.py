@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.ai import summary as summaries
 from app.ai.llm import AIUnavailableError
 from app.ai.models import ChatMessage
+from app.ai.service import asked_before_attempt
 from app.assignments.models import Assignment, Course, Question
 from app.core.constants import Step, SubmissionStatus, TrailEntryKind
 from app.core.security import CurrentUser
@@ -169,7 +170,7 @@ def _trail_entries(submission: Submission, messages: list[ChatMessage]) -> list[
             ChatEntry(
                 id=str(message.id),
                 created_at=sent,
-                step=Step.REVISE if evaluated_at and sent >= evaluated_at else Step.FEEDBACK,
+                step=_chat_step(submission, sent, evaluated_at),
                 role="assistant" if message.role == "assistant" else "student",
                 content=message.content,
             )
@@ -259,6 +260,14 @@ def _get_for_professor(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SUBMISSION_NOT_FOUND)
     submission, email = row
     return submission, email or UNKNOWN_STUDENT
+
+
+def _chat_step(submission: Submission, sent: datetime, evaluated_at: datetime | None) -> Step:
+    """The step a tutor message belongs to: before the attempt (questions only), about the
+    feedback, or during the revision."""
+    if asked_before_attempt(submission, sent):
+        return Step.ATTEMPT
+    return Step.REVISE if evaluated_at and sent >= evaluated_at else Step.FEEDBACK
 
 
 def _aware(moment: datetime) -> datetime:

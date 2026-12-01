@@ -211,6 +211,7 @@ def _add_assignment(
         due_at=body.due_at.astimezone(UTC) if body.due_at else None,
         points=body.points,
         test_runs_enabled=body.test_runs_enabled,
+        question_help=body.question_help,
         previous_assignment_id=_previous_assignment(db, course.id, body.previous_assignment_id),
         questions=_questions(body),
     )
@@ -254,6 +255,7 @@ def update_assignment(
     assignment.due_at = body.due_at.astimezone(UTC) if body.due_at else None
     assignment.points = body.points
     assignment.test_runs_enabled = body.test_runs_enabled
+    assignment.question_help = body.question_help
     assignment.previous_assignment_id = _previous_assignment(
         db, assignment.course_id, body.previous_assignment_id, assignment.id
     )

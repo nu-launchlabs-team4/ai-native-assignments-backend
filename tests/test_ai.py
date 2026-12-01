@@ -60,13 +60,19 @@ def mock_llm(monkeypatch: pytest.MonkeyPatch, replies: list[str]) -> RecordingMo
     return model
 
 
-def test_chat_is_forbidden_before_attempt_is_submitted(
+def test_chat_is_forbidden_before_the_attempt_without_question_help(
     api: TestClient,
     login_as: LoginAs,
     db_session: Session,
 ) -> None:
-    """A student cannot chat before saving and submitting Step 1."""
+    """With question help off, a student cannot chat before submitting Step 1."""
     assignment = make_assignment(api, login_as, db_session)
+    db_session.execute(
+        update(Assignment)
+        .where(Assignment.id == uuid.UUID(assignment["id"]))
+        .values(question_help=False)
+    )
+    db_session.commit()
     submission = start(api, login_as, assignment)
 
     response = api.post(

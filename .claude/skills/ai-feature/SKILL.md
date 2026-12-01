@@ -9,7 +9,8 @@ The AI is a tutor, not an answer machine, and it never judges honesty.
 
 ## Access rules for chat
 
-- **Gate chat until step 1 is saved.** If the student has not saved their attempt (`Step.ATTEMPT`), return **403** with a clear message.
+- **Before the attempt is submitted, questions only.** In `Step.ATTEMPT` the tutor answers only when the assignment's `question_help` is on (the default), with the `question_help` prompt and only the assignment's questions in its context, never the student's drafts. The reviewer holds the reply to explaining the questions. With `question_help` off, or the AI policy `prohibited`, chat gives **403** with a clear message.
+- **Full feedback from the feedback step to the revision** (`Step.FEEDBACK`, `Step.EVALUATE`, `Step.REVISE`), with the help level's prompt and the student's work.
 - **Close chat during the interview step** (`Step.EXPLAIN`). Chat requests during that step get 403.
 - **Send only this student's work.** Include the assignment, this student's steps and this conversation. Never include other students' work.
 
@@ -38,7 +39,7 @@ The AI is a tutor, not an answer machine, and it never judges honesty.
 
 - **Always mock the LLM.** Tests must run without an API key, Claude Code or network access. `tests/conftest.py` sets `AI_PROVIDER=fake`; to control replies, patch `get_llm` in the service with a model that returns fixed text (see `RecordingModel` in `tests/test_ai.py`).
 - Cover these cases:
-  - chat before step 1 returns 403
+  - chat before step 1 explains the questions only, and returns 403 when `question_help` is off
   - chat during the interview step returns 403
   - a full-solution reply gets rewritten
   - messages get logged
