@@ -225,3 +225,10 @@ class AssignmentOut(BaseModel):
     published_at: datetime | None
     created_at: datetime
     questions: list[QuestionOut]
+
+
+class AssignmentListItem(AssignmentOut):
+    """An assignment in its course's list, with how far its students have got."""
+
+    in_progress_count: int = 0
+    submitted_count: int = 0

@@ -22,6 +22,7 @@ from app.assignments.schemas import (
     MAX_QUESTIONS,
     AssignmentCreate,
     AssignmentFields,
+    AssignmentListItem,
     AssignmentOut,
     AssignmentUpdate,
     CourseCreate,
@@ -31,10 +32,10 @@ from app.assignments.schemas import (
     QuestionCreate,
 )
 from app.core.config import get_settings
-from app.core.constants import MAX_PDF_MB, AnswerType
+from app.core.constants import MAX_PDF_MB, AnswerType, SubmissionStatus
 from app.core.security import CurrentUser
 from app.submissions.answers import parse_files
-from app.submissions.models import StepEntry
+from app.submissions.models import StepEntry, Submission
 
 logger = logging.getLogger(__name__)
 
@@ -226,15 +227,38 @@ def _add_assignment(
 
 def list_assignments(
     db: Session, professor: CurrentUser, course_id: uuid.UUID
-) -> list[AssignmentOut]:
-    """List the assignments in one of this professor's courses, oldest first."""
+) -> list[AssignmentListItem]:
+    """List the assignments in one of this professor's courses, oldest first, with how many
+    students are working on each and how many have submitted."""
     course = _get_owned_course(db, professor, course_id)
     assignments = db.scalars(
         select(Assignment)
         .where(Assignment.course_id == course.id)
         .order_by(Assignment.created_at, Assignment.id)
     )
-    return [AssignmentOut.model_validate(assignment) for assignment in assignments]
+    counts = _submission_counts(db, course.id)
+    return [
+        AssignmentListItem.model_validate(assignment).model_copy(
+            update={
+                "in_progress_count": counts.get((assignment.id, SubmissionStatus.IN_PROGRESS), 0),
+                "submitted_count": counts.get((assignment.id, SubmissionStatus.SUBMITTED), 0),
+            }
+        )
+        for assignment in assignments
+    ]
+
+
+def _submission_counts(
+    db: Session, course_id: uuid.UUID
+) -> dict[tuple[uuid.UUID, SubmissionStatus], int]:
+    """How many submissions each assignment in the course has, by status, in one query."""
+    rows = db.execute(
+        select(Submission.assignment_id, Submission.status, func.count(Submission.id))
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(Assignment.course_id == course_id)
+        .group_by(Submission.assignment_id, Submission.status)
+    )
+    return {(assignment_id, state): total for assignment_id, state, total in rows}
 
 
 def get_assignment(db: Session, professor: CurrentUser, assignment_id: uuid.UUID) -> AssignmentOut:
