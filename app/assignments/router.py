@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.assignments import service, storage
 from app.assignments.schemas import (
     AssignmentCreate,
+    AssignmentListItem,
     AssignmentOut,
     AssignmentUpdate,
     CourseCreate,
@@ -50,10 +51,10 @@ def create_assignment(body: AssignmentCreate, db: DbSession, professor: Professo
     return service.create_assignment(db, professor, body)
 
 
-@router.get("", response_model=list[AssignmentOut])
+@router.get("", response_model=list[AssignmentListItem])
 def list_assignments(
     course_id: uuid.UUID, db: DbSession, professor: Professor
-) -> list[AssignmentOut]:
+) -> list[AssignmentListItem]:
     return service.list_assignments(db, professor, course_id)
 
 

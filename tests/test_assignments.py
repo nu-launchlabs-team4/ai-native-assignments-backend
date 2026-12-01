@@ -13,10 +13,11 @@ from app.assignments.schemas import (
     MAX_STARTER_CODE_CHARS,
 )
 from app.assignments.service import ALREADY_PUBLISHED
-from app.core.constants import Role
+from app.core.constants import Role, SubmissionStatus
 from app.core.database import Base, get_db
 from app.core.security import CurrentUser, get_current_user
 from app.main import app
+from app.submissions.models import Submission
 from tests.conftest import enroll
 
 LoginAs = Callable[[Role, str], None]
@@ -148,6 +149,39 @@ def test_list_assignments_in_course(api: TestClient, login_as: LoginAs) -> None:
 
     assert response.status_code == 200
     assert [assignment["id"] for assignment in response.json()] == [created["id"]]
+
+
+def test_list_assignments_counts_each_ones_submissions_by_status(
+    api: TestClient, login_as: LoginAs, db_session: Session
+) -> None:
+    login_as(Role.PROFESSOR, PROFESSOR_ID)
+    course_id = create_course(api)
+    busy = create_assignment(api, course_id)
+    quiet = create_assignment(api, course_id)
+    submitted, working = SubmissionStatus.SUBMITTED, SubmissionStatus.IN_PROGRESS
+    statuses = [submitted, submitted, working]
+    db_session.add_all(
+        Submission(assignment_id=uuid.UUID(busy["id"]), student_id=uuid.uuid4(), status=status)
+        for status in statuses
+    )
+    db_session.commit()
+
+    response = api.get("/assignments", params={"course_id": course_id})
+
+    counts = {
+        item["id"]: (item["in_progress_count"], item["submitted_count"]) for item in response.json()
+    }
+    assert counts == {busy["id"]: (1, 2), quiet["id"]: (0, 0)}
+
+
+def test_students_cannot_list_a_courses_assignments(api: TestClient, login_as: LoginAs) -> None:
+    login_as(Role.PROFESSOR, PROFESSOR_ID)
+    course_id = create_course(api)
+
+    login_as(Role.STUDENT, STUDENT_ID)
+    response = api.get("/assignments", params={"course_id": course_id})
+
+    assert response.status_code == 403
 
 
 def test_other_professors_assignment_is_not_found(api: TestClient, login_as: LoginAs) -> None:
