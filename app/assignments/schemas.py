@@ -189,6 +189,8 @@ class AssignmentFields(BaseModel):
     points: int | None = Field(default=None, ge=0, le=MAX_ASSIGNMENT_POINTS)
     # Whether students can run their Java and Python code projects' tests.
     test_runs_enabled: bool = False
+    # Whether students can ask the tutor about the questions before their attempt.
+    question_help: bool = True
     # An earlier assignment in the same course that this one builds on.
     previous_assignment_id: uuid.UUID | None = None
     # Questions are saved in the order given here.
@@ -218,6 +220,7 @@ class AssignmentOut(BaseModel):
     due_at: UtcDatetime | None
     points: int | None
     test_runs_enabled: bool
+    question_help: bool
     previous_assignment_id: uuid.UUID | None
     published_at: datetime | None
     created_at: datetime

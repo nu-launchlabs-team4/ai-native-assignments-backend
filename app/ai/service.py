@@ -3,6 +3,7 @@
 import logging
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -27,6 +28,17 @@ logger = logging.getLogger(__name__)
 MAX_REPLY_TOKENS = 700
 PROMPT_DIR = Path(__file__).parent / "prompts"
 CHAT_NOT_AVAILABLE = "AI chat is not available for this submission"
+# Before the attempt the tutor only explains the questions (backend #97), and the reviewer
+# holds it to that.
+QUESTION_HELP_REVIEW_RULE = (
+    "The student hasn't submitted their attempt yet, so the tutor may only help them "
+    "understand the questions. If the reply also suggests an approach, an algorithm or the "
+    "steps to solve a question, gives code, pseudocode or a formula for the task, says "
+    "whether the student's work is right, or hints at what work they shared gets wrong or "
+    "misses (such as stressing or asking about the part it misses), rewrite it to explain "
+    "only what the question asks, "
+    "and say that feedback on their work comes after they submit their attempt. "
+)
 SUBMISSION_NOT_FOUND = "Submission not found"
 INTERVIEW_NOT_YET = "The follow-up questions come in step 5"
 
@@ -42,6 +54,7 @@ FALLBACK_QUESTIONS = (
     "What changed between your attempt and your revision, and what made you change it?",
     "Which suggestion from the AI tutor did you follow or decide against, and why?",
 )
+BEFORE_ATTEMPT_LABEL = " (before the attempt, about the questions)"
 LIST_MARKER = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*")
 
 
@@ -57,13 +70,9 @@ def load_prompt(name: str) -> str:
         ) from exc
 
 
-def _student_context(
-    submission: Submission, latest_runs: dict[uuid.UUID, TestRun] | None = None
-) -> str:
-    """Build context using only this assignment and this student's saved work."""
+def _assignment_sections(submission: Submission) -> list[str]:
+    """The assignment as the professor wrote it: its instructions and questions, no student work."""
     assignment = submission.assignment
-    questions = {question.id: question for question in assignment.questions}
-
     sections = [
         f"Assignment: {assignment.title}",
         f"Instructions: {assignment.instructions}",
@@ -100,6 +109,16 @@ def _student_context(
                 f"The student answers with links ({', '.join(question.link_labels)}). You can't "
                 "open them: ask about their decisions and what they built, not what the page shows."
             )
+    return sections
+
+
+def _student_context(
+    submission: Submission, latest_runs: dict[uuid.UUID, TestRun] | None = None
+) -> str:
+    """Build context using only this assignment and this student's saved work."""
+    assignment = submission.assignment
+    questions = {question.id: question for question in assignment.questions}
+    sections = _assignment_sections(submission)
 
     for step, label in (
         (Step.ATTEMPT, "Student's original attempt"),
@@ -127,15 +146,17 @@ def _student_context(
     return "\n\n".join(sections)
 
 
-def _review_reply(llm: LanguageModel, reply: str, context: str) -> str:
-    """Rewrite a reply that contains a complete assignment solution."""
+def _review_reply(llm: LanguageModel, reply: str, context: str, before_attempt: bool) -> str:
+    """Rewrite a reply that contains a complete assignment solution, or, before the attempt,
+    anything beyond explaining the questions."""
+    rule = QUESTION_HELP_REVIEW_RULE if before_attempt else ""
     reviewed = llm.reply(
         system=(
             "You are an academic-integrity reviewer for an AI tutor. "
             "Review the tutor reply against the assignment and student context. "
             "If the reply gives a complete solution, finished function, full code, "
             "or final answer, rewrite it as a concise hint that asks the student "
-            "to do the key reasoning themselves. Otherwise preserve its helpful "
+            f"to do the key reasoning themselves. {rule}Otherwise preserve its helpful "
             "meaning. Keep its Markdown and LaTeX formatting. Never add a solution. "
             "Return only the final student-facing reply."
         ),
@@ -177,18 +198,7 @@ def send_message(
 ) -> ChatMessage:
     """Validate access, ask the tutor, and persist both sides of the exchange."""
     submission = _load_owned(db, student, submission_id)
-
-    if (
-        submission.attempt_submitted_at is None
-        or submission.current_step == Step.EXPLAIN
-        or submission.status == SubmissionStatus.SUBMITTED
-        or submission.assignment.ai_policy == AIPolicy.PROHIBITED
-        or submission.current_step not in (Step.FEEDBACK, Step.EVALUATE, Step.REVISE)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=CHAT_NOT_AVAILABLE,
-        )
+    before_attempt = _chat_open_before_attempt(submission)
 
     try:
         llm = get_llm()
@@ -197,8 +207,13 @@ def send_message(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
 
-    prompt = load_prompt(submission.assignment.help_level.value)
-    context = _student_context(submission, test_runs.latest_runs(db, submission.id))
+    if before_attempt:
+        # Only the questions: the tutor never sees, or judges, work the student hasn't submitted.
+        prompt = load_prompt("question_help")
+        context = "\n\n".join(_assignment_sections(submission))
+    else:
+        prompt = load_prompt(submission.assignment.help_level.value)
+        context = _student_context(submission, test_runs.latest_runs(db, submission.id))
 
     previous_messages = db.scalars(
         select(ChatMessage)
@@ -224,7 +239,7 @@ def send_message(
         draft_reply = llm.reply(
             system=(
                 f"{prompt}\n\n{load_prompt('chat_format')}\n\n"
-                "Use only the assignment and student context supplied below. "
+                "Use only the context supplied below. "
                 "Do not reveal a complete solution.\n\n"
                 f"{context}"
             ),
@@ -233,7 +248,7 @@ def send_message(
         )
         if not draft_reply:
             raise AIUnavailableError("The AI tutor returned an empty response")
-        reply = _review_reply(llm, draft_reply, context)
+        reply = _review_reply(llm, draft_reply, context, before_attempt)
     except AIUnavailableError as exc:
         db.rollback()
         raise HTTPException(
@@ -244,14 +259,43 @@ def send_message(
         submission_id=submission.id,
         role="assistant",
         content=reply,
-        # From the checked reply, so the notes point the same way it does.
-        locations=find_locations(llm, reply, submission) or None,
+        # From the checked reply, so the notes point the same way it does. Before the
+        # attempt there's no work to point into.
+        locations=None if before_attempt else find_locations(llm, reply, submission) or None,
     )
     db.add(assistant_message)
     db.commit()
     db.refresh(assistant_message)
 
     return assistant_message
+
+
+def _chat_open_before_attempt(submission: Submission) -> bool:
+    """Whether the tutor answers, and in which mode: True for questions only, during the attempt;
+    False for feedback on the work, from the feedback step to the revision. 403 otherwise."""
+    assignment = submission.assignment
+    if (
+        submission.status != SubmissionStatus.SUBMITTED
+        and assignment.ai_policy != AIPolicy.PROHIBITED
+    ):
+        if submission.attempt_submitted_at is None:
+            if submission.current_step == Step.ATTEMPT and assignment.question_help:
+                return True
+        elif submission.current_step in (Step.FEEDBACK, Step.EVALUATE, Step.REVISE):
+            return False
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CHAT_NOT_AVAILABLE)
+
+
+def asked_before_attempt(submission: Submission, sent: datetime) -> bool:
+    """Whether a chat message came before the student submitted their attempt, so it was about
+    the questions only."""
+    attempted = submission.attempt_submitted_at
+    return attempted is None or _utc(sent) < _utc(attempted)
+
+
+def _utc(moment: datetime) -> datetime:
+    # SQLite gives back naive times; they're stored as UTC.
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def get_interview_questions(
@@ -322,11 +366,16 @@ def trail_context(db: Session, submission: Submission) -> str:
     ).all()
     if messages:
         lines = [
-            f"{'Student' if m.role == 'student' else 'Tutor'}: "
+            f"{'Student' if m.role == 'student' else 'Tutor'}"
+            f"{BEFORE_ATTEMPT_LABEL if asked_before_attempt(submission, m.created_at) else ''}: "
             f"{m.content[:MAX_CHAT_CHARS_FOR_INTERVIEW]}"
             for m in reversed(messages)
         ]
-        sections.append("Their conversation with the AI tutor:\n" + "\n".join(lines))
+        sections.append(
+            "Their conversation with the AI tutor. Messages marked before the attempt were "
+            "about understanding the questions, which is normal and not a concern:\n"
+            + "\n".join(lines)
+        )
     return "\n\n".join(sections)
 
 
