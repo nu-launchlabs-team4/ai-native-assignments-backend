@@ -1,4 +1,7 @@
 fastapi
+# FastAPI's built-in telemetry calls opentelemetry._logs.get_logger with positional arguments,
+# which 1.46.0 made keyword-only, so every request fails with 500. Lift once FastAPI catches up.
+opentelemetry-api<1.46
 uvicorn[standard]
 sqlalchemy
 alembic
