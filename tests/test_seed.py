@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.assignments.models import Assignment, Course, Enrollment, Question
 from app.core.constants import AnswerType, Role
 from app.demo_assignments import DEMO_COURSES
+from app.demo_class import CLASSMATES
 from app.seed import (
     PROFESSOR,
     STUDENTS,
@@ -49,6 +50,7 @@ def test_seed_creates_the_demo_data(db_session: Session) -> None:
     assert roles(db_session) == {
         PROFESSOR.email: Role.PROFESSOR,
         **{student.email: Role.STUDENT for student in STUDENTS},
+        **{classmate.email: Role.STUDENT for classmate in CLASSMATES},
     }
     assert db_session.get(User, result.professor_id) is not None
     course = db_session.get(Course, result.course_id)
@@ -58,7 +60,8 @@ def test_seed_creates_the_demo_data(db_session: Session) -> None:
     enrolled = db_session.scalars(
         select(Enrollment.student_id).where(Enrollment.course_id == course.id)
     )
-    assert set(enrolled) == set(result.student_ids)
+    # The demo students, plus the demo class (app/demo_class.py).
+    assert set(result.student_ids) <= set(enrolled)
     assignment = db_session.get(Assignment, result.assignment_id)
     assert assignment is not None
     assert assignment.published_at is not None
@@ -77,10 +80,12 @@ def test_seed_is_safe_to_rerun(db_session: Session) -> None:
     second = seed(db_session, auth, PASSWORD)
 
     assert second == first
-    assert count(db_session, User) == 4
-    # The first demo course plus the three real-assignment courses, each with three students.
+    # Four demo accounts, plus the demo class in the first assignment (app/demo_class.py).
+    assert count(db_session, User) == 4 + len(CLASSMATES)
+    # The first demo course plus the three real-assignment courses, each with three students,
+    # and the demo class enrolled in the first course.
     assert count(db_session, Course) == 4
-    assert count(db_session, Enrollment) == 12
+    assert count(db_session, Enrollment) == 12 + len(CLASSMATES)
     assert count(db_session, Assignment) == 1 + sum(len(c.assignments) for c in DEMO_COURSES)
     assert count(db_session, Question) == 3 + sum(
         len(a.fields.questions) for c in DEMO_COURSES for a in c.assignments
@@ -123,7 +128,7 @@ def test_recreated_supabase_account_moves_the_users_row(db_session: Session) -> 
 
     result = seed(db_session, auth, PASSWORD)
 
-    assert count(db_session, User) == 4
+    assert count(db_session, User) == 4 + len(CLASSMATES)
     professor = db_session.get(User, result.professor_id)
     assert professor is not None
     assert professor.email == PROFESSOR.email
