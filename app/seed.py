@@ -1,5 +1,5 @@
 """Seed demo data: one professor, three students enrolled in one course, and one published
-assignment.
+assignment, with a demo class of submitted work for the analytics (app/demo_class.py).
 
 Run it with:
 
@@ -36,6 +36,7 @@ from app.core.config import get_settings
 from app.core.constants import AIPolicy, AnswerType, FinalCheck, HelpLevel, Role
 from app.core.database import SessionLocal
 from app.demo_assignments import DEMO_COURSES, DemoCourse
+from app.demo_class import classmate_emails, seed_demo_class
 from app.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -199,6 +200,9 @@ def seed(db: Session, auth: AuthAdmin, password: str) -> SeedResult:
     elif assignment.published_at is None:
         # Existing questions are left alone, so students' saved answers stay valid.
         assignment.published_at = datetime.now(UTC)
+    db.flush()
+    # Enough submitted work for the professor's analytics to show real numbers (backend #94).
+    seed_demo_class(db, assignment)
 
     demo_join_codes = {
         demo.title: _seed_demo_course(db, professor_id, student_ids, demo) for demo in DEMO_COURSES
@@ -329,6 +333,7 @@ def main() -> None:
     for title, code in result.demo_join_codes.items():
         logger.info("Demo course: %s, join code %s", title, code)
     logger.info("Assignment: %s (%s)", ASSIGNMENT_TITLE, result.assignment_id)
+    logger.info("Demo class in it (no logins): %s", ", ".join(classmate_emails()))
 
 
 if __name__ == "__main__":
