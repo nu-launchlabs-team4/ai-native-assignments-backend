@@ -45,6 +45,23 @@ def upload(bucket: str, path: str, content: bytes, content_type: str) -> None:
         raise StorageError(f"Upload failed: {type(error).__name__}") from error
 
 
+def download(bucket: str, path: str) -> bytes:
+    """The file at the path in the bucket, such as a student's uploaded answer for the AI tutor."""
+    settings = get_settings()
+    if settings.storage_backend == "local":
+        target = local_file(bucket, path)
+        if not target.is_file():
+            raise StorageError("File not found")
+        return target.read_bytes()
+    url = f"{settings.supabase_url}/storage/v1/object/authenticated/{bucket}/{path}"
+    try:
+        response = httpx.get(url, headers=_auth_headers(), timeout=UPLOAD_TIMEOUT_SECONDS)
+        response.raise_for_status()
+    except httpx.HTTPError as error:
+        raise StorageError(f"Download failed: {type(error).__name__}") from error
+    return response.content
+
+
 def remove(bucket: str, paths: list[str]) -> None:
     """Delete the files at these paths in the bucket. Paths with no file are skipped."""
     settings = get_settings()
