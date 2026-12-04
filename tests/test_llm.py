@@ -43,6 +43,24 @@ def test_claude_code_runs_headless_with_every_tool_off(monkeypatch: pytest.Monke
     assert "DATABASE_URL" not in kwargs["env"]
 
 
+def test_claude_code_drops_nul_bytes_a_command_line_cannot_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Some PDFs carry NUL characters in their text, and the handout goes in the system prompt.
+    calls = []
+    monkeypatch.setattr(
+        llm.subprocess,
+        "run",
+        lambda command, **kw: calls.append((command, kw)) or completed({"result": "ok"}),
+    )
+
+    ClaudeCodeModel(settings()).reply("The handout:\x00 Mean", [Turn("user", "Go")], max_tokens=10)
+
+    command, _ = calls[0]
+    # Only the arguments: the conversation goes in through stdin, which can hold any byte.
+    assert command[command.index("--system-prompt") + 1] == "The handout: Mean"
+
+
 def test_claude_code_sends_earlier_turns_as_a_transcript(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = []
     monkeypatch.setattr(

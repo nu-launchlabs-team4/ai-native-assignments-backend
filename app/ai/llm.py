@@ -96,7 +96,8 @@ class ClaudeCodeModel:
             "",
             "--no-session-persistence",
             "--system-prompt",
-            system,
+            # A command-line argument can't hold a NUL byte, and the OS refuses the whole call.
+            system.replace("\x00", ""),
         ]
         try:
             with tempfile.TemporaryDirectory() as empty_dir:
