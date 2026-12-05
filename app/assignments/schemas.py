@@ -191,6 +191,8 @@ class AssignmentFields(BaseModel):
     test_runs_enabled: bool = False
     # Whether students can ask the tutor about the questions before their attempt.
     question_help: bool = True
+    # Whether students say what they make of the tutor's feedback before revising.
+    evaluate_step: bool = True
     # An earlier assignment in the same course that this one builds on.
     previous_assignment_id: uuid.UUID | None = None
     # Questions are saved in the order given here.
@@ -221,6 +223,7 @@ class AssignmentOut(BaseModel):
     points: int | None
     test_runs_enabled: bool
     question_help: bool
+    evaluate_step: bool
     previous_assignment_id: uuid.UUID | None
     published_at: datetime | None
     created_at: datetime

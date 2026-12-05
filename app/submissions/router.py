@@ -26,6 +26,7 @@ from app.submissions.schemas import (
     EvaluationSave,
     ExplanationSave,
     FileLinkOut,
+    RevisionFinish,
     StudentAssignmentOut,
     SubmissionOut,
     SubmissionStart,
@@ -88,9 +89,18 @@ def save_revision_answers(
     return service.save_answers(db, student, submission_id, Step.REVISE, body.answers)
 
 
+@router.post("/{submission_id}/revision/start", response_model=SubmissionOut)
+def start_revision(submission_id: uuid.UUID, db: DbSession, student: Student) -> SubmissionOut:
+    """Go from the feedback straight to revising, when the evaluate step is off."""
+    return service.start_revision(db, student, submission_id)
+
+
 @router.post("/{submission_id}/revision", response_model=SubmissionOut)
-def finish_revision(submission_id: uuid.UUID, db: DbSession, student: Student) -> SubmissionOut:
-    return service.finish_revision(db, student, submission_id)
+def finish_revision(
+    submission_id: uuid.UUID, db: DbSession, student: Student, body: RevisionFinish | None = None
+) -> SubmissionOut:
+    """Hand in the revision, with why each changed answer changed."""
+    return service.finish_revision(db, student, submission_id, body or RevisionFinish())
 
 
 @router.post("/{submission_id}/explanation", response_model=SubmissionOut)

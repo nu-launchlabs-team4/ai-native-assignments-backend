@@ -85,6 +85,8 @@ class RevisedAnswer(BaseModel):
     answer_type: AnswerType
     before: str
     after: str
+    # Why the student changed it, in their words. None when it didn't change.
+    reason: str | None = None
 
 
 class EntryBase(BaseModel):

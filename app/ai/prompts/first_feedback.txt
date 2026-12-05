@@ -1,0 +1,1 @@
+I just handed in my attempt. Give me your feedback on it, question by question: what works, and what I should look at again. Point me to what to check and ask me questions; don't give me the answers or write the fix. Keep it short enough to read in a minute, and end by telling me which question to start with.

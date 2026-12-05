@@ -187,6 +187,7 @@ def _trail_entries(submission: Submission, messages: list[ChatMessage]) -> list[
     if revision:
         before = submission.attempt_answers
         after = submission.revision_answers
+        reasons = submission.revision_reasons or {}
         entries.append(
             RevisionEntry(
                 id=f"{sid}:revision",
@@ -198,6 +199,7 @@ def _trail_entries(submission: Submission, messages: list[ChatMessage]) -> list[
                         answer_type=q.answer_type,
                         before=before.get(q.id, ""),
                         after=after.get(q.id, ""),
+                        reason=reasons.get(str(q.id)),
                     )
                     for q in questions
                 ],

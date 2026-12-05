@@ -54,6 +54,21 @@ def chat(
     )
 
 
+@router.post("/submissions/{submission_id}/feedback", response_model=ChatResponse)
+@limiter.limit(RATE_LIMIT_AI)
+def first_feedback(
+    request: Request, submission_id: uuid.UUID, db: DbSession, student: Student
+) -> ChatResponse:
+    """The tutor's first feedback on the attempt, right after it's handed in. Asking again
+    returns the same reply."""
+    saved_message = service.first_feedback(db, student, submission_id)
+    return ChatResponse(
+        message_id=saved_message.id,
+        reply=saved_message.content,
+        locations=saved_message.locations or [],
+    )
+
+
 @submission_ai_router.get(
     "/{submission_id}/interview-questions", response_model=InterviewQuestionsOut
 )

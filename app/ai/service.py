@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 MAX_REPLY_TOKENS = 700
 PROMPT_DIR = Path(__file__).parent / "prompts"
 CHAT_NOT_AVAILABLE = "AI chat is not available for this submission"
+ATTEMPT_FIRST = "Hand in your attempt first: the tutor's feedback is on your attempt"
 # What the reviewer answers when a tutor reply can go out unchanged.
 KEEP_REPLY = "KEEP"
 # Before the attempt the tutor only explains the questions (backend #97), and the reviewer
@@ -207,14 +208,83 @@ def send_message(
     """Validate access, ask the tutor, and persist both sides of the exchange."""
     submission = _load_owned(db, student, submission_id)
     before_attempt = _chat_open_before_attempt(submission)
+    llm = _llm_or_503()
+    history = _history(db, submission)
+
+    student_message = ChatMessage(
+        submission_id=submission.id,
+        role="student",
+        content=message,
+    )
+    db.add(student_message)
+    db.commit()
 
     try:
-        llm = get_llm()
+        reply, locations = _tutor_reply(db, llm, submission, before_attempt, history, message)
+    except HTTPException:
+        db.rollback()
+        raise
+    return _save_reply(db, submission, reply, locations)
+
+
+def first_feedback(db: Session, student: CurrentUser, submission_id: uuid.UUID) -> ChatMessage:
+    """The tutor's first feedback on the attempt, written as soon as it's handed in, so the
+    student isn't left wondering what to ask. Only once: asking again returns the same reply.
+    It's the tutor's message alone; no student message is made up to go before it."""
+    submission = _load_owned(db, student, submission_id)
+    if _chat_open_before_attempt(submission):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ATTEMPT_FIRST)
+    existing = db.scalar(
+        select(ChatMessage)
+        .where(
+            ChatMessage.submission_id == submission.id,
+            ChatMessage.role == "assistant",
+            ChatMessage.created_at >= submission.attempt_submitted_at,
+        )
+        .order_by(ChatMessage.created_at, ChatMessage.id)
+        .limit(1)
+    )
+    if existing is not None:
+        return existing
+    llm = _llm_or_503()
+    # The request is the app's, not the student's, so it isn't saved as a message of theirs.
+    request = load_prompt("first_feedback")
+    reply, locations = _tutor_reply(db, llm, submission, False, _history(db, submission), request)
+    return _save_reply(db, submission, reply, locations)
+
+
+def _llm_or_503() -> LanguageModel:
+    try:
+        return get_llm()
     except AIUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
 
+
+def _history(db: Session, submission: Submission) -> list[Turn]:
+    """The conversation so far, oldest first, as turns for the model."""
+    previous_messages = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.submission_id == submission.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id)
+    ).all()
+    return [
+        Turn(role="assistant" if item.role == "assistant" else "user", content=item.content)
+        for item in previous_messages
+    ]
+
+
+def _tutor_reply(
+    db: Session,
+    llm: LanguageModel,
+    submission: Submission,
+    before_attempt: bool,
+    history: list[Turn],
+    request: str,
+) -> tuple[str, list[dict[str, object]] | None]:
+    """The tutor's checked reply to `request` after `history`, and where it points in the
+    student's code. 503 when the model can't answer."""
     pages: list[FilePage] = []
     if before_attempt:
         # Only the questions: the tutor never sees, or judges, work the student hasn't submitted.
@@ -228,26 +298,10 @@ def send_message(
         pages = answer_images(submission)
         if pages:
             context += "\n\n" + _pages_note(pages)
-
-    previous_messages = db.scalars(
-        select(ChatMessage)
-        .where(ChatMessage.submission_id == submission.id)
-        .order_by(ChatMessage.created_at, ChatMessage.id)
-    ).all()
-
-    student_message = ChatMessage(
-        submission_id=submission.id,
-        role="student",
-        content=message,
-    )
-    db.add(student_message)
-    db.commit()
-
-    history = [
-        Turn(role="assistant" if item.role == "assistant" else "user", content=item.content)
-        for item in previous_messages
+    turns = [
+        *history,
+        Turn(role="user", content=request, images=tuple(page.image for page in pages)),
     ]
-    history.append(Turn(role="user", content=message, images=tuple(page.image for page in pages)))
 
     try:
         draft_reply = llm.reply(
@@ -257,30 +311,31 @@ def send_message(
                 "Do not reveal a complete solution.\n\n"
                 f"{context}"
             ),
-            turns=history,
+            turns=turns,
             max_tokens=MAX_REPLY_TOKENS,
         )
         if not draft_reply:
             raise AIUnavailableError("The AI tutor returned an empty response")
         reply = _review_reply(llm, draft_reply, context, before_attempt)
     except AIUnavailableError as exc:
-        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
+    # From the checked reply, so the notes point the same way it does. Before the attempt
+    # there's no work to point into.
+    locations = None if before_attempt else find_locations(llm, reply, submission) or None
+    return reply, locations
 
+
+def _save_reply(
+    db: Session, submission: Submission, reply: str, locations: list[dict[str, object]] | None
+) -> ChatMessage:
     assistant_message = ChatMessage(
-        submission_id=submission.id,
-        role="assistant",
-        content=reply,
-        # From the checked reply, so the notes point the same way it does. Before the
-        # attempt there's no work to point into.
-        locations=None if before_attempt else find_locations(llm, reply, submission) or None,
+        submission_id=submission.id, role="assistant", content=reply, locations=locations
     )
     db.add(assistant_message)
     db.commit()
     db.refresh(assistant_message)
-
     return assistant_message
 
 
@@ -382,6 +437,19 @@ def trail_context(db: Session, submission: Submission) -> str:
             f"The student judged the tutor's feedback {verdict}, backed by this test case: "
             f"{submission.evaluation_test_case or '(none)'}"
         )
+    if submission.revision_reasons:
+        positions = {
+            str(question.id): question.position for question in submission.assignment.questions
+        }
+        lines = [
+            f"Question {positions[question_id]}: {reason}"
+            for question_id, reason in sorted(
+                submission.revision_reasons.items(), key=lambda item: positions.get(item[0], 0)
+            )
+            if question_id in positions
+        ]
+        if lines:
+            sections.append("Why the student changed each revised answer:\n" + "\n".join(lines))
     messages = db.scalars(
         select(ChatMessage)
         .where(ChatMessage.submission_id == submission.id)

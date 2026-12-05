@@ -13,6 +13,7 @@ from app.core.constants import EvaluationVerdict, Step, SubmissionStatus
 MAX_ANSWER_CHARS = 200_000
 MAX_APPROACH_NOTE_CHARS = 1_000
 MAX_TEST_CASE_CHARS = 10_000
+MAX_REVISION_REASON_CHARS = 1_000
 MAX_INTERVIEW_QUESTION_CHARS = 2_000
 MAX_INTERVIEW_ANSWER_CHARS = 10_000
 MAX_INTERVIEW_ANSWERS = 10
@@ -44,6 +45,13 @@ class EvaluationSave(BaseModel):
     test_case: str = Field(min_length=1, max_length=MAX_TEST_CASE_CHARS)
 
 
+class RevisionFinish(BaseModel):
+    """Handing in the revision: why the student changed each answer they changed, by question.
+    Unchanged answers need no reason."""
+
+    reasons: dict[uuid.UUID, Annotated[str, Field(max_length=MAX_REVISION_REASON_CHARS)]] = {}
+
+
 class InterviewAnswer(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_INTERVIEW_QUESTION_CHARS)
     answer: str = Field(min_length=1, max_length=MAX_INTERVIEW_ANSWER_CHARS)
@@ -68,6 +76,8 @@ class SubmissionOut(BaseModel):
     evaluation_test_case: str | None
     interview_answers: list[InterviewAnswer] | None
     ai_declaration: str | None
+    # Why the student changed each answer they changed, by question id.
+    revision_reasons: dict[uuid.UUID, str] | None = None
     submitted_at: datetime | None
     created_at: datetime
     updated_at: datetime
