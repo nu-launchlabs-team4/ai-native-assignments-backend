@@ -17,4 +17,4 @@ anthropic>=0.40.0,<1.0.0
 # Runs students' tests in a hosted sandbox (app/test_runs/runner.py)
 e2b>=2.66.0,<3.0.0
 # Reads assignment PDFs (app/assignments/pdf_text.py)
-pymupdf>=1.24,<3
+pymupdf>=2.2,<3
