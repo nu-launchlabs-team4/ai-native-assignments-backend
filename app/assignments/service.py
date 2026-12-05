@@ -215,6 +215,7 @@ def _add_assignment(
         points=body.points,
         test_runs_enabled=body.test_runs_enabled,
         question_help=body.question_help,
+        evaluate_step=body.evaluate_step,
         previous_assignment_id=_previous_assignment(db, course.id, body.previous_assignment_id),
         questions=_questions(body),
     )
@@ -282,6 +283,7 @@ def update_assignment(
     assignment.points = body.points
     assignment.test_runs_enabled = body.test_runs_enabled
     assignment.question_help = body.question_help
+    assignment.evaluate_step = body.evaluate_step
     assignment.previous_assignment_id = _previous_assignment(
         db, assignment.course_id, body.previous_assignment_id, assignment.id
     )

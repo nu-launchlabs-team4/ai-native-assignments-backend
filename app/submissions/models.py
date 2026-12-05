@@ -70,6 +70,9 @@ class Submission(Base):
     interview_questions: Mapped[list[str] | None] = mapped_column(JSON)
     interview_answers: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     ai_declaration: Mapped[str | None] = mapped_column(Text)
+    # Why the student changed each answer in the revision, by question id. Only the questions
+    # whose answer changed; None until the revision is handed in.
+    revision_reasons: Mapped[dict[str, str] | None] = mapped_column(JSON)
 
     # The AI summary for the professor. Filled in by a later issue.
     summary: Mapped[str | None] = mapped_column(Text)

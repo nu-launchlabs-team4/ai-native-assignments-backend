@@ -101,6 +101,9 @@ class Assignment(Base):
     # Whether students can ask the tutor about the questions during the attempt. It sees only
     # the questions then, never their work. Off whenever the AI policy is prohibited.
     question_help: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Whether students tell the tutor's feedback what they make of it (agree or not, and what
+    # they'll change) before revising. Off: they go from the feedback straight to revising.
+    evaluate_step: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # An earlier assignment in the same course that this one builds on. Starting this one
     # copies the student's submitted answers to it into the matching questions.
     previous_assignment_id: Mapped[uuid.UUID | None] = mapped_column(

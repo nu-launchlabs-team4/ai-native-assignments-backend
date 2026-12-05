@@ -66,7 +66,8 @@ def submitted(api: TestClient, login_as: LoginAs, assignment: Json) -> Json:
         json={"answers": {code_id: "def count_vowels(t):\n    return 0 if not t else 1"}},
     )
     assert revised.status_code == 200, revised.text
-    assert api.post(f"/submissions/{sid}/revision").status_code == 200
+    reasons = {"reasons": {code_id: "The tutor asked about the empty string."}}
+    assert api.post(f"/submissions/{sid}/revision", json=reasons).status_code == 200
     done = api.post(
         f"/submissions/{sid}/explanation",
         json={

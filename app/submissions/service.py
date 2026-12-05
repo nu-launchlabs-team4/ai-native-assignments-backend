@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.assignments.models import Assignment, Course, Enrollment
+from app.assignments.models import Assignment, Course, Enrollment, Question
 from app.core.constants import AnswerType, Step, SubmissionStatus
 from app.core.security import CurrentUser
 from app.sessions import service as sessions_service
@@ -26,6 +26,7 @@ from app.submissions.schemas import (
     AttemptFinish,
     EvaluationSave,
     ExplanationSave,
+    RevisionFinish,
     StudentAssignmentOut,
     SubmissionOut,
 )
@@ -37,6 +38,8 @@ SUBMISSION_NOT_FOUND = "Submission not found"
 ALREADY_SUBMITTED = "This submission is already submitted"
 UNKNOWN_QUESTION = "An answer is for a question that isn't in this assignment"
 UNANSWERED = "Answer every question before moving on"
+EVALUATE_FIRST = "This assignment asks you to check the tutor's feedback before revising"
+REASON_MISSING = "Say why you changed {questions}"
 # A literal, because Starlette is renaming its 422 constant.
 HTTP_UNPROCESSABLE = 422
 
@@ -182,15 +185,54 @@ def save_evaluation(
     return SubmissionOut.model_validate(submission)
 
 
-def finish_revision(db: Session, student: CurrentUser, submission_id: uuid.UUID) -> SubmissionOut:
-    """Hand in the revision and move on to the explain step."""
+def start_revision(db: Session, student: CurrentUser, submission_id: uuid.UUID) -> SubmissionOut:
+    """Go from the tutor's feedback straight to revising, when the professor turned the evaluate
+    step off for this assignment."""
+    submission = _get_owned(db, student, submission_id)
+    _require_step(submission, Step.FEEDBACK, Step.EVALUATE)
+    if submission.assignment.evaluate_step:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EVALUATE_FIRST)
+    # As after an evaluation: the revision starts as a copy of the attempt.
+    _upsert_answers(submission, Step.REVISE, submission.answers_for(Step.ATTEMPT))
+    submission.current_step = Step.REVISE
+    db.commit()
+    db.refresh(submission)
+    return SubmissionOut.model_validate(submission)
+
+
+def finish_revision(
+    db: Session, student: CurrentUser, submission_id: uuid.UUID, body: RevisionFinish
+) -> SubmissionOut:
+    """Hand in the revision, with why each changed answer changed, and move on to explaining."""
     submission = _get_owned(db, student, submission_id)
     _require_step(submission, Step.REVISE)
     _require_every_question_answered(submission, Step.REVISE)
+    changed = changed_questions(submission)
+    missing = [question for question in changed if not body.reasons.get(question.id, "").strip()]
+    if missing:
+        names = ", ".join(f"question {question.position}" for question in missing)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=REASON_MISSING.format(questions=names),
+        )
+    submission.revision_reasons = {
+        str(question.id): body.reasons[question.id].strip() for question in changed
+    }
     submission.current_step = Step.EXPLAIN
     db.commit()
     db.refresh(submission)
     return SubmissionOut.model_validate(submission)
+
+
+def changed_questions(submission: Submission) -> list[Question]:
+    """The questions whose revised answer differs from the attempt, in question order."""
+    before = submission.answers_for(Step.ATTEMPT)
+    after = submission.answers_for(Step.REVISE)
+    return [
+        question
+        for question in sorted(submission.assignment.questions, key=lambda item: item.position)
+        if after.get(question.id, "").strip() != before.get(question.id, "").strip()
+    ]
 
 
 def save_explanation(

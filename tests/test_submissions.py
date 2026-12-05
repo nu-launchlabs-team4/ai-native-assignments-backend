@@ -278,7 +278,12 @@ def test_full_trail_keeps_both_versions(
         f"/submissions/{submission_id}/revision/answers",
         json={"answers": {code_id: revised_code}},
     )
-    assert api.post(f"/submissions/{submission_id}/revision").json()["current_step"] == "explain"
+    handed_in = api.post(
+        f"/submissions/{submission_id}/revision",
+        json={"reasons": {code_id: "My test case used capitals."}},
+    ).json()
+    assert handed_in["current_step"] == "explain"
+    assert handed_in["revision_reasons"] == {code_id: "My test case used capitals."}
 
     response = api.post(
         f"/submissions/{submission_id}/explanation",
