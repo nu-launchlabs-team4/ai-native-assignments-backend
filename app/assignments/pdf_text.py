@@ -1,4 +1,4 @@
-"""Read the text out of an assignment PDF with PyMuPDF."""
+"""Read the text out of an assignment or course material PDF with PyMuPDF."""
 
 import re
 
@@ -18,6 +18,12 @@ class UnreadablePdfError(Exception):
 
 def extract_text(content: bytes) -> str:
     """The PDF's text, page by page. Empty for a scanned PDF with no text in it."""
+    pages = extract_pages(content, MAX_PAGES)
+    return clean_text("\n\n".join(page for page in pages if page))[:MAX_TEXT_CHARS]
+
+
+def extract_pages(content: bytes, max_pages: int) -> list[str]:
+    """Each page's text, cleaned and stripped, up to max_pages. A page with no text is ""."""
     try:
         document = pymupdf.open(stream=content, filetype="pdf")
     except (pymupdf.FileDataError, RuntimeError, ValueError) as exc:
@@ -25,8 +31,8 @@ def extract_text(content: bytes) -> str:
     with document:
         if document.needs_pass:
             raise UnreadablePdfError("This PDF is password-protected. Remove the password first")
-        pages = [document[index].get_text() for index in range(min(document.page_count, MAX_PAGES))]
-    return clean_text("\n\n".join(page.strip() for page in pages if page.strip()))[:MAX_TEXT_CHARS]
+        count = min(document.page_count, max_pages)
+        return [clean_text(document[index].get_text()).strip() for index in range(count)]
 
 
 def clean_text(text: str) -> str:

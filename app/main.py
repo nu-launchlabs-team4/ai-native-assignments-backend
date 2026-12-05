@@ -24,6 +24,8 @@ from app.core.middleware import (
     register_exception_handlers,
 )
 from app.core.rate_limit import limiter
+from app.materials.router import course_materials_router, student_courses_router
+from app.materials.router import router as materials_router
 from app.review.router import assignments_router as review_assignments_router
 from app.review.router import submissions_router as review_submissions_router
 from app.sessions.router import router as sessions_router
@@ -76,6 +78,9 @@ for router in (
     professor_router,
     analytics_assignments_router,
     analytics_courses_router,
+    course_materials_router,
+    materials_router,
+    student_courses_router,
 ):
     app.include_router(router)
 
