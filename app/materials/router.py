@@ -4,13 +4,16 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.constants import RATE_LIMIT_PDF_UPLOAD, Role
+from app.core.constants import RATE_LIMIT_AI, RATE_LIMIT_PDF_UPLOAD, Role
 from app.core.database import get_db
 from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user, require_role
-from app.materials import service
+from app.materials import service, tutor
 from app.materials.processing import process_later
 from app.materials.schemas import (
+    MaterialChatHistoryOut,
+    MaterialChatIn,
+    MaterialChatOut,
     MaterialListItem,
     MaterialOut,
     MaterialUpdate,
@@ -95,3 +98,21 @@ def material_pdf_link(material_id: uuid.UUID, db: DbSession, user: Reader) -> Pd
 @student_courses_router.get("/courses", response_model=list[StudentCourseOut])
 def list_student_courses(db: DbSession, student: Student) -> list[StudentCourseOut]:
     return service.list_student_courses(db, student)
+
+
+@router.get("/{material_id}/chat", response_model=MaterialChatHistoryOut)
+def material_chat_history(
+    material_id: uuid.UUID, db: DbSession, student: Student
+) -> MaterialChatHistoryOut:
+    """The student's own conversation with the tutor about this material."""
+    return tutor.get_history(db, student, material_id)
+
+
+@router.post("/{material_id}/chat", response_model=MaterialChatOut)
+@limiter.limit(RATE_LIMIT_AI)
+def ask_about_material(
+    request: Request, material_id: uuid.UUID, body: MaterialChatIn, db: DbSession, student: Student
+) -> MaterialChatOut:
+    """Ask the tutor about the material, optionally about a passage the student selected."""
+    reply = tutor.send_message(db, student, material_id, body)
+    return MaterialChatOut(message_id=reply.id, reply=reply.content)

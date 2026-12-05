@@ -11,6 +11,7 @@ from app.core.constants import (
     MAX_MATERIAL_TOPICS,
     MAX_PRACTICE_CHARS,
     MAX_PRACTICE_PER_TOPIC,
+    MAX_QUOTE_CHARS,
     MaterialStatus,
 )
 
@@ -88,3 +89,37 @@ class StudentCourseOut(BaseModel):
     id: uuid.UUID
     title: str
     material_count: int
+
+
+class MaterialChatIn(BaseModel):
+    """A student's question, with the passage they selected (quote) and its topic, if any."""
+
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    quote: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_QUOTE_CHARS)] | None
+    ) = None
+    topic_id: uuid.UUID | None = None
+
+
+class MaterialChatOut(BaseModel):
+    """The tutor's reply and its stored message id."""
+
+    message_id: uuid.UUID
+    reply: str
+
+
+class MaterialChatMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    role: str
+    content: str
+    quote: str | None
+    topic_id: uuid.UUID | None
+    created_at: UtcDatetime
+
+
+class MaterialChatHistoryOut(BaseModel):
+    """The student's own conversation about the material, oldest first."""
+
+    messages: list[MaterialChatMessageOut]

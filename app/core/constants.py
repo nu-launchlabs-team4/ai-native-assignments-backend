@@ -217,3 +217,6 @@ MAX_PRACTICE_CHARS = 1000
 MATERIAL_STALE_MINUTES = 15
 # The passage a student quotes when asking the tutor about a material.
 MAX_QUOTE_CHARS = 2000
+# The tutor for course materials: how much of the material it reads, and how long it answers.
+MAX_MATERIAL_CONTEXT_CHARS = 30_000
+MAX_MATERIAL_REPLY_TOKENS = 900
