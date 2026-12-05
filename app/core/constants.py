@@ -69,6 +69,14 @@ class AnswerType(StrEnum):
     CODE_PROJECT = "code_project"
 
 
+class MaterialStatus(StrEnum):
+    """Where a course material is in being turned from its PDF into topics."""
+
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class SubmissionStatus(StrEnum):
     IN_PROGRESS = "in_progress"
     SUBMITTED = "submitted"
@@ -196,3 +204,16 @@ REFRESH_TOKEN_COOKIE = "refresh_token"
 # Supabase refresh tokens are single-use and rotate on every refresh, so a long
 # cookie lifetime only keeps an active person logged in.
 REFRESH_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+
+# Course materials (app/materials): lecture PDFs turned into topics with practice questions.
+# Pages per model call, so each reply fits; and the most pages read from one PDF.
+MATERIAL_PAGES_PER_CHUNK = 8
+MATERIAL_MAX_PAGES = 100
+MAX_MATERIAL_TOPICS = 60
+MAX_MATERIAL_TOPIC_CHARS = 20_000
+MAX_PRACTICE_PER_TOPIC = 3
+MAX_PRACTICE_CHARS = 1000
+# A material still processing after this long was cut off (a restart, say) and can be retried.
+MATERIAL_STALE_MINUTES = 15
+# The passage a student quotes when asking the tutor about a material.
+MAX_QUOTE_CHARS = 2000

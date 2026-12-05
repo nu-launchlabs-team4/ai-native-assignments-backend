@@ -29,6 +29,9 @@ app/
   sessions/         work sessions and activity events
   review/           the professor's review: submissions list, summary and trail (read-only)
   analytics/        the professor's analytics: attention list, assignment overview, class insights
+  materials/        course materials: a lecture PDF read into topics with practice questions in the
+                    background (processing.py), reviewed and published by the professor, read by
+                    enrolled students
   test_runs/        running a code project's tests in an E2B sandbox; runner.py picks it (TEST_RUNNER)
   main.py           builds the app, adds middleware, includes routers, /health
 tests/
