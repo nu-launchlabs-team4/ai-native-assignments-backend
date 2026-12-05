@@ -2,6 +2,7 @@ import json
 import uuid
 from typing import Any
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -258,6 +259,66 @@ def test_the_tutor_reads_file_names_and_captions(
     api.post(f"/ai/submissions/{submission['id']}/chat", json={"message": "Is my graph right?"})
 
     assert "File: graph.png. Student's caption: T1 -> T2 -> T3, no cycle" in systems[0]
+
+
+def test_the_tutor_reads_the_pages_of_an_uploaded_pdf(
+    api: TestClient,
+    login_as: LoginAs,
+    db_session: Session,
+    stored: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = pymupdf.open()
+    for text in ("x = 3", "so y = 9"):
+        document.new_page().insert_text((72, 72), text)
+    submission = start(api, login_as, db_session)
+    uploaded = upload(api, submission, document.tobytes(), "working.pdf").json()
+    save(api, submission, [entry(uploaded, "My working")], text="Yes.")
+    api.post(
+        f"/submissions/{submission['id']}/attempt",
+        json={"confidence": 3, "approach_note": "Worked it by hand."},
+    )
+    # The files come back out of the same stand-in for Storage.
+    monkeypatch.setattr(storage, "download", lambda bucket, path: stored[path][0])
+    calls: list[tuple[str, list[Any]]] = []
+
+    class RecordingModel:
+        def reply(self, system: str, turns: list[Any], max_tokens: int) -> str:
+            calls.append((system, turns))
+            return "On page 2, where does the 9 come from?"
+
+    monkeypatch.setattr(ai_service, "get_llm", lambda: RecordingModel())
+    api.post(f"/ai/submissions/{submission['id']}/chat", json={"message": "Is my working right?"})
+
+    system, turns = calls[0]
+    assert len(turns[-1].images) == 2
+    assert "1. Question 1, working.pdf, page 1 of 2" in system
+    assert "2. Question 1, working.pdf, page 2 of 2" in system
+
+
+def test_before_the_attempt_the_tutor_gets_no_files(
+    api: TestClient,
+    login_as: LoginAs,
+    db_session: Session,
+    stored: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    submission = start(api, login_as, db_session)
+    save(api, submission, [entry(upload(api, submission).json())])
+    monkeypatch.setattr(storage, "download", lambda bucket, path: stored[path][0])
+    turns_seen: list[list[Any]] = []
+
+    class RecordingModel:
+        def reply(self, system: str, turns: list[Any], max_tokens: int) -> str:
+            turns_seen.append(turns)
+            return "It asks you to draw one graph per schedule."
+
+    monkeypatch.setattr(ai_service, "get_llm", lambda: RecordingModel())
+    api.post(
+        f"/ai/submissions/{submission['id']}/chat", json={"message": "What does question 1 ask?"}
+    )
+
+    assert turns_seen and all(not turn.images for turn in turns_seen[0])
 
 
 # Links to files

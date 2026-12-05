@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.ai.file_images import FilePage, answer_images
 from app.ai.llm import AIUnavailableError, LanguageModel, Turn, get_llm
 from app.ai.locations import find_locations
 from app.ai.models import ChatMessage
@@ -214,6 +215,7 @@ def send_message(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
 
+    pages: list[FilePage] = []
     if before_attempt:
         # Only the questions: the tutor never sees, or judges, work the student hasn't submitted.
         prompt = load_prompt("question_help")
@@ -221,6 +223,11 @@ def send_message(
     else:
         prompt = load_prompt(submission.assignment.help_level.value)
         context = _student_context(submission, test_runs.latest_runs(db, submission.id))
+        # The pages of this student's own uploaded files, so the tutor reads handwriting and
+        # diagrams instead of only their names.
+        pages = answer_images(submission)
+        if pages:
+            context += "\n\n" + _pages_note(pages)
 
     previous_messages = db.scalars(
         select(ChatMessage)
@@ -240,7 +247,7 @@ def send_message(
         Turn(role="assistant" if item.role == "assistant" else "user", content=item.content)
         for item in previous_messages
     ]
-    history.append(Turn(role="user", content=message))
+    history.append(Turn(role="user", content=message, images=tuple(page.image for page in pages)))
 
     try:
         draft_reply = llm.reply(
@@ -275,6 +282,16 @@ def send_message(
     db.refresh(assistant_message)
 
     return assistant_message
+
+
+def _pages_note(pages: list[FilePage]) -> str:
+    """Tells the tutor what each attached picture is, in the order they're attached."""
+    lines = "\n".join(f"{number}. {page.label}" for number, page in enumerate(pages, start=1))
+    return (
+        "The student's uploaded files are attached as pictures, in this order. They may be "
+        "handwritten. Read them like the rest of the student's work, and point to a page when "
+        f"you refer to it:\n{lines}"
+    )
 
 
 def _chat_open_before_attempt(submission: Submission) -> bool:

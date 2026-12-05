@@ -7,6 +7,7 @@
 Every AI feature calls get_llm().reply(...), so switching providers changes no feature code.
 """
 
+import base64
 import hashlib
 import json
 import logging
@@ -32,9 +33,19 @@ class AIUnavailableError(Exception):
 
 
 @dataclass(frozen=True)
+class Image:
+    """A picture for the model to look at, such as a page of a student's handwritten PDF."""
+
+    media_type: Literal["image/png", "image/jpeg"]
+    data: bytes
+
+
+@dataclass(frozen=True)
 class Turn:
     role: Literal["user", "assistant"]
     content: str
+    # Pictures the model reads along with this turn's text: a student's uploaded files.
+    images: tuple[Image, ...] = ()
 
 
 class LanguageModel(Protocol):
@@ -57,7 +68,7 @@ class AnthropicModel:
                 model=ANTHROPIC_MODEL,
                 max_tokens=max_tokens,
                 system=system,
-                messages=[{"role": turn.role, "content": turn.content} for turn in turns],
+                messages=[{"role": turn.role, "content": _api_content(turn)} for turn in turns],
             )
         except anthropic.APIError as exc:
             logger.warning("Anthropic API error: %s", type(exc).__name__)
@@ -83,12 +94,15 @@ class ClaudeCodeModel:
         self._oauth_token = settings.claude_code_oauth_token
 
     def reply(self, system: str, turns: list[Turn], max_tokens: int) -> str:
-        # The CLI takes one prompt, so earlier turns become a short transcript.
+        # The CLI takes one prompt, so earlier turns become a short transcript. With pictures,
+        # it takes one JSON message instead, holding the pictures and that transcript.
+        images = [image for turn in turns for image in turn.images]
+        transcript = _transcript(turns)
         command = [
             "claude",
             "--print",
             "--output-format",
-            "json",
+            "stream-json" if images else "json",
             "--tools",
             "",
             "--strict-mcp-config",
@@ -99,11 +113,24 @@ class ClaudeCodeModel:
             # A command-line argument can't hold a NUL byte, and the OS refuses the whole call.
             system.replace("\x00", ""),
         ]
+        if images:
+            # Stream-JSON output needs --verbose; the reply is its final "result" event.
+            command += ["--input-format", "stream-json", "--verbose"]
+            message = {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [*map(_image_block, images), {"type": "text", "text": transcript}],
+                },
+            }
+            stdin = json.dumps(message) + "\n"
+        else:
+            stdin = transcript
         try:
             with tempfile.TemporaryDirectory() as empty_dir:
                 result = subprocess.run(
                     command,
-                    input=_transcript(turns),
+                    input=stdin,
                     capture_output=True,
                     text=True,
                     timeout=CLAUDE_CODE_TIMEOUT_SECONDS,
@@ -117,7 +144,7 @@ class ClaudeCodeModel:
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise AIUnavailableError("The AI tutor took too long. Try again") from exc
-        return _parse_cli_result(result)
+        return _parse_stream_result(result) if images else _parse_cli_result(result)
 
 
 class FakeModel:
@@ -157,6 +184,40 @@ def _cli_env(oauth_token: str | None) -> dict[str, str] | None:
         "HOME": tempfile.gettempdir(),
         "CLAUDE_CODE_OAUTH_TOKEN": oauth_token,
     }
+
+
+def _image_block(image: Image) -> dict[str, object]:
+    """A picture as the Messages API (and the Claude Code CLI's JSON input) takes it."""
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": image.media_type,
+            "data": base64.b64encode(image.data).decode(),
+        },
+    }
+
+
+def _api_content(turn: Turn) -> str | list[dict[str, object]]:
+    """A turn's content for the API: plain text, or its pictures followed by the text."""
+    if not turn.images:
+        return turn.content
+    return [*map(_image_block, turn.images), {"type": "text", "text": turn.content}]
+
+
+def _parse_stream_result(result: subprocess.CompletedProcess[str]) -> str:
+    """The reply from the CLI's stream of JSON events: the last line, of type "result"."""
+    for line in reversed(result.stdout.splitlines()):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            return _parse_cli_result(
+                subprocess.CompletedProcess(result.args, result.returncode, line, "")
+            )
+    logger.warning("Claude Code returned no result event (exit %s)", result.returncode)
+    raise AIUnavailableError("The AI tutor is temporarily unavailable")
 
 
 def _transcript(turns: list[Turn]) -> str:
